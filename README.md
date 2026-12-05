@@ -36,6 +36,7 @@ Click the extension icon in the toolbar to access settings:
 - **Overlay Position**: Choose where the overlay appears (top-left, top-right, bottom-left, bottom-right, center)
 - **Overlay Priority**: Set z-index to control layering order
 - **Subtitle Style**: Customize subtitle appearance (size, color, background, position)
+- **Subtitle Sync**: Readable native tracks are rendered by the overlay; standard remote VTT/SRT tracks are fetched if the browser hides their cues. Site caption menus, including YouTube's, are exposed when captions are not published as text tracks. Site-rendered captions can only be styled or synced when their cue timings are available; otherwise load an SRT/VTT file for timing controls.
 - **Overlay Style**: Choose between 4 visual themes:
   - **Modern** (default): Gradient backgrounds with blur effects
   - **Minimal**: Clean, flat design with subtle shadows

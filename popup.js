@@ -72,23 +72,7 @@
     });
   }
 
-  function toggleStyleCards(show) {
-    var cardsContainer = document.getElementById('style-cards-container');
-    if (cardsContainer) {
-      if (show) {
-        cardsContainer.classList.remove('hidden');
-        // Show with a small delay for smooth transition
-        setTimeout(function() {
-          cardsContainer.style.display = 'grid';
-        }, 10);
-      } else {
-        cardsContainer.style.display = 'none';
-        setTimeout(function() {
-          cardsContainer.classList.add('hidden');
-        }, 300);
-      }
-    }
-  }
+
 
   function normalizeDomain(domain) {
     return typeof domain === 'string'
@@ -148,7 +132,7 @@
     if (styleSelect) {
       styleSelect.value = overlayStyle;
       // Show cards on initial load to display current selection
-      toggleStyleCards(true);
+      //toggleStyleCards(true);
     }
 
     var missingSettings = {};

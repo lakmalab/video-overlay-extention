@@ -123,6 +123,44 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.action === 'fetchSubtitleTrack') {
+    let url;
+    try {
+      url = new URL(message.url);
+    } catch (_) {
+      sendResponse({ error: 'INVALID_SUBTITLE_URL' });
+      return false;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      sendResponse({ error: 'UNSUPPORTED_SUBTITLE_URL' });
+      return false;
+    }
+
+    (async () => {
+      try {
+        const res = await fetch(url.href, { credentials: 'include' });
+        if (!res.ok) {
+          sendResponse({ error: `Subtitle track request failed (${res.status})` });
+          return;
+        }
+        const contentLength = Number(res.headers.get('content-length'));
+        if (Number.isFinite(contentLength) && contentLength > 5_000_000) {
+          sendResponse({ error: 'Subtitle track is too large to load' });
+          return;
+        }
+        const text = await res.text();
+        if (text.length > 5_000_000) {
+          sendResponse({ error: 'Subtitle track is too large to load' });
+          return;
+        }
+        sendResponse({ text });
+      } catch (err) {
+        sendResponse({ error: err.message || 'Subtitle track request failed' });
+      }
+    })();
+    return true;
+  }
+
   if (message.action === 'openSubtitlesSearch') {
     (async () => {
       try {

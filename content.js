@@ -694,12 +694,29 @@
     return triggers;
   }
 
+  function findSubtitleMenuItems(roots) {
+    const items = [];
+    roots.forEach((root) => {
+      if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
+      root.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"]').forEach((item) => {
+        if (item.closest('.vop-overlay')) return;
+        const label = (item.textContent || '').trim().replace(/\s+/g, ' ');
+        if (/^(subtitles?|captions?)(\s*\/\s*(cc|closed captions?|subtitles?))?(\s|$)/i.test(label)) {
+          items.push(item);
+        }
+      });
+    });
+    return items;
+  }
+
   async function discoverSiteSubtitlesAsync(video) {
     const getSearchRoots = () => {
       const roots = [];
       const hidden = hiddenSiteControlsMap.get(video);
       if (hidden) hidden.forEach((el) => roots.push(el));
       if (video.parentElement) roots.push(video.parentElement);
+      const playerRoot = video.closest('#movie_player, .html5-video-player');
+      if (playerRoot) roots.push(playerRoot);
       Array.from(document.body.children).forEach((el) => {
         if (!el.classList.contains('vop-overlay') && el !== video) {
           roots.push(el);
@@ -727,7 +744,7 @@
       try {
         trigger.click();
         await new Promise((r) => setTimeout(r, 90));
-        const subMenuBtn = findSubtitleTriggers(getSearchRoots()).find((b) => b !== trigger);
+        const subMenuBtn = findSubtitleMenuItems(getSearchRoots())[0];
         if (subMenuBtn) {
           subMenuBtn.click();
           await new Promise((r) => setTimeout(r, 80));
@@ -1025,8 +1042,10 @@
     const origObjectFit = video.style.objectFit;
     let customCues = [];
     let activeNativeTrack = null;
+    let activeNativeTrackElement = null;
     let activeNativeCueListener = null;
     let nativeTrackFallbackTimer = null;
+    let nativeTrackSelectionId = 0;
     let nativeCueFallback = false;
     let subOffsetSeconds = 0;
     let subtitleTimelineDrag = null;
@@ -1155,31 +1174,98 @@
       });
     }
 
-    function setActiveNativeTrack(track) {
+    function setActiveNativeTrack(track, trackElement) {
       clearTimeout(nativeTrackFallbackTimer);
       nativeTrackFallbackTimer = null;
       if (activeNativeTrack && activeNativeCueListener) {
         activeNativeTrack.removeEventListener('cuechange', activeNativeCueListener);
       }
+      nativeTrackSelectionId += 1;
+      const selectionId = nativeTrackSelectionId;
       activeNativeTrack = track;
+      activeNativeTrackElement = trackElement || null;
       activeNativeCueListener = track ? renderSubtitleCue : null;
       nativeCueFallback = false;
       video.classList.remove('vop-native-cue-style');
       if (track) {
+        video.classList.add('vop-native-cue-style');
+        track.mode = 'showing';
         track.addEventListener('cuechange', activeNativeCueListener);
-        nativeTrackFallbackTimer = setTimeout(() => {
-          if (activeNativeTrack !== track) return;
+        const waitStartedAt = Date.now();
+        const waitForTrackCues = () => {
+          if (nativeTrackSelectionId !== selectionId || activeNativeTrack !== track) return;
           const cues = track.cues ? Array.from(track.cues) : [];
-          if (!cues.length) {
-            nativeCueFallback = true;
-            video.classList.add('vop-native-cue-style');
-            track.mode = 'showing';
-            els.subtitleDisplay.style.display = 'none';
-          } else {
+          if (cues.length) {
+            nativeTrackFallbackTimer = null;
+            video.classList.remove('vop-native-cue-style');
+            track.mode = 'hidden';
             renderSubtitleCue(true);
+            return;
           }
-        }, 1200);
+          if (Date.now() - waitStartedAt < 5000) {
+            nativeTrackFallbackTimer = setTimeout(waitForTrackCues, 150);
+            return;
+          }
+          nativeTrackFallbackTimer = null;
+          nativeCueFallback = true;
+          track.mode = 'showing';
+          els.subtitleDisplay.style.display = 'none';
+          loadNativeTrackSource(track, activeNativeTrackElement, selectionId);
+        };
+        waitForTrackCues();
       }
+    }
+
+    function loadNativeTrackSource(track, trackElement, selectionId) {
+      const sourceUrl = trackElement && trackElement.src;
+      if (!sourceUrl) {
+        showToast('This native track hides its cue timing. Load an SRT/VTT file to enable subtitle sync.');
+        return;
+      }
+
+      const useSubtitleText = (text) => {
+        if (nativeTrackSelectionId !== selectionId || activeNativeTrack !== track) return;
+        const cues = parseSubtitles(text);
+        if (cues.length === 0) {
+          showToast('The native subtitle file has no readable cues. Load an SRT/VTT file to enable subtitle sync.');
+          return;
+        }
+
+        customCues = cues;
+        nativeCueFallback = false;
+        video.classList.remove('vop-native-cue-style');
+        track.mode = 'hidden';
+        Array.from(video.textTracks || []).forEach((otherTrack) => {
+          if (otherTrack !== track) otherTrack.mode = 'disabled';
+        });
+        els.ccBtn.classList.add('active');
+        renderSubtitleCue(true);
+      };
+
+      const showNativeSourceError = () => {
+        if (nativeTrackSelectionId === selectionId && activeNativeTrack === track) {
+          showToast('Could not read the native subtitle file. Load an SRT/VTT file to enable subtitle sync.');
+        }
+      };
+
+      if (/^(blob|data):/i.test(sourceUrl)) {
+        fetch(sourceUrl)
+          .then((response) => {
+            if (!response.ok) throw new Error(`Subtitle request failed (${response.status})`);
+            return response.text();
+          })
+          .then(useSubtitleText)
+          .catch(showNativeSourceError);
+        return;
+      }
+
+      chrome.runtime.sendMessage({ action: 'fetchSubtitleTrack', url: sourceUrl }, (response) => {
+        if (chrome.runtime.lastError || !response || response.error) {
+          showNativeSourceError();
+          return;
+        }
+        useSubtitleText(response.text);
+      });
     }
 
     let subDelayStep = 0.5;
@@ -1269,7 +1355,7 @@
         els.nativeTracks.appendChild(offBtn);
 
         tracks.forEach((track, idx) => {
-          const trackEl = trackEls[idx];
+          const trackEl = trackEls.find((el) => el.track === track) || trackEls[idx] || null;
           const label =
             track.label ||
             (trackEl && (trackEl.label || trackEl.srclang)) ||
@@ -1285,14 +1371,9 @@
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             customCues = [];
-            setActiveNativeTrack(track);
+            setActiveNativeTrack(track, trackEl);
             tracks.forEach((t, i) => {
-              if (i === idx) {
-                // Render native cues in the overlay so subtitle styling and delay apply consistently.
-                t.mode = 'hidden';
-              } else {
-                t.mode = 'disabled';
-              }
+              if (i !== idx) t.mode = 'disabled';
             });
             els.ccBtn.classList.add('active');
             renderSubtitleCue(true);
@@ -1376,7 +1457,11 @@
       renderSubtitleTimeline(forceTimeline);
       const t = (video.currentTime || 0) - subOffsetSeconds;
       if (activeNativeTrack && !nativeCueFallback && activeNativeTrack.mode !== 'hidden') {
-        activeNativeTrack.mode = 'hidden';
+        const cues = activeNativeTrack.cues ? Array.from(activeNativeTrack.cues) : [];
+        if (cues.length > 0) {
+          video.classList.remove('vop-native-cue-style');
+          activeNativeTrack.mode = 'hidden';
+        }
       }
 
       // 1. Custom cues (OpenSubtitles or local .srt/.vtt)
@@ -1402,6 +1487,7 @@
             video.classList.remove('vop-native-cue-style');
             if (activeNativeTrack.mode !== 'hidden') activeNativeTrack.mode = 'hidden';
           }
+          if (activeNativeTrack.mode !== 'hidden') activeNativeTrack.mode = 'hidden';
           const active = cues.filter((c) => t >= c.startTime && t <= c.endTime);
           if (active.length > 0) {
             els.subtitleDisplay.textContent = active.map((c) => (c.text || '').replace(/<[^>]+>/g, '')).join('\n');
@@ -1463,6 +1549,8 @@
           ? 'Timeline is unavailable until the video duration is known.'
           : nativeCueFallback
             ? 'This native track does not expose cue timing. Load an SRT/VTT file to use the timeline.'
+            : activeNativeTrack
+              ? 'Waiting for the native subtitle track to expose its cue timing.'
             : 'Select a subtitle track or load an SRT/VTT file to see its cues.';
         return;
       }
@@ -1944,6 +2032,13 @@
         showToast('This native track does not expose cue timing. Load an SRT/VTT file to sync it.');
         return;
       }
+      if (activeNativeTrack && customCues.length === 0) {
+        const cues = activeNativeTrack.cues ? Array.from(activeNativeTrack.cues) : [];
+        if (cues.length === 0) {
+          showToast('Waiting for native subtitle timing. Load an SRT/VTT file if it remains unavailable.');
+          return;
+        }
+      }
       subOffsetSeconds = Math.round((subOffsetSeconds + change) * 100) / 100;
       renderSubtitleOffset();
       renderSubtitleCue();
@@ -1969,7 +2064,10 @@
       if (event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
-      if (type === 'sync' && getSubtitleTimelineCues().length === 0) return;
+      if (type === 'sync' && getSubtitleTimelineCues().length === 0) {
+        showToast('Subtitle cue timing is not available yet.');
+        return;
+      }
 
       const timelineWindow = getSubtitleTimelineWindow();
       const rect = event.currentTarget.getBoundingClientRect();
@@ -2256,7 +2354,32 @@
     });
     attrObserver.observe(video, { attributes: true, attributeFilter: ['controls'] });
 
+    function syncNativeTrackSelection() {
+      const tracks = Array.from(video.textTracks || []);
+      const showingTrack = tracks.find((track) => track.mode === 'showing');
+      if (showingTrack && showingTrack !== activeNativeTrack) {
+        customCues = [];
+        const trackElement = Array.from(video.querySelectorAll('track'))
+          .find((element) => element.track === showingTrack) || null;
+        tracks.forEach((track) => {
+          if (track !== showingTrack) track.mode = 'disabled';
+        });
+        setActiveNativeTrack(showingTrack, trackElement);
+        els.ccBtn.classList.add('active');
+        return true;
+      }
+
+      if (!showingTrack && activeNativeTrack && activeNativeTrack.mode === 'disabled') {
+        setActiveNativeTrack(null);
+        customCues = [];
+        els.ccBtn.classList.remove('active');
+        return true;
+      }
+      return false;
+    }
+
     const onTrackListChange = () => {
+      syncNativeTrackSelection();
       if (els.ccMenu.classList.contains('open')) {
         renderNativeTracks();
       }
@@ -2274,6 +2397,7 @@
     els.title.textContent = getVideoTitle(video);
     applyNativeControlsPreference(video);
     document.body.appendChild(root);
+    syncNativeTrackSelection();
     syncUI();
     syncPosition();
     prefetcher.schedule();
