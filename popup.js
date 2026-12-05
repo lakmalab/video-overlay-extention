@@ -9,7 +9,8 @@
     preload5Min: true,
     themeMode: 'light',
     zIndex: 2147483647,
-    ignoredDomains: []
+    ignoredDomains: [],
+    overlayStyle: 'modern'
   };
   var overlayToggle = document.getElementById('overlay-toggle');
   var statusText = document.getElementById('status-text');
@@ -18,6 +19,7 @@
   var ignoreDomainButton = document.getElementById('ignore-domain-btn');
   var activeDomain = null;
   var ignoredDomains = [];
+  var overlayStyle = 'modern';
 
   function showStorageError() {
     statusText.textContent = '● ERROR // SETTINGS NOT SAVED';
@@ -58,6 +60,34 @@
       button.setAttribute('aria-pressed', String(isSelected));
     });
     document.getElementById('zindex-title').textContent = 'z: ' + value;
+  }
+
+  function updateStyleButtons() {
+    var buttons = document.querySelectorAll('.chip[data-style]');
+    buttons.forEach(function(btn) {
+      var isSelected = btn.dataset.style === overlayStyle;
+      btn.classList.toggle('active', isSelected);
+      btn.setAttribute('aria-pressed', String(isSelected));
+      btn.querySelector('.check-box').textContent = isSelected ? '✓' : '';
+    });
+  }
+
+  function toggleStyleCards(show) {
+    var cardsContainer = document.getElementById('style-cards-container');
+    if (cardsContainer) {
+      if (show) {
+        cardsContainer.classList.remove('hidden');
+        // Show with a small delay for smooth transition
+        setTimeout(function() {
+          cardsContainer.style.display = 'grid';
+        }, 10);
+      } else {
+        cardsContainer.style.display = 'none';
+        setTimeout(function() {
+          cardsContainer.classList.add('hidden');
+        }, 300);
+      }
+    }
   }
 
   function normalizeDomain(domain) {
@@ -107,10 +137,19 @@
     var settings = Object.assign({}, DEFAULT_SETTINGS, result);
     overlayToggle.checked = settings.overlayEnabled;
     ignoredDomains = Array.isArray(settings.ignoredDomains) ? settings.ignoredDomains : [];
+    overlayStyle = settings.overlayStyle || 'modern';
     renderOverlayStatus();
     renderTheme(settings.themeMode);
     renderZIndex(settings.zIndex);
     renderIgnoreDomainButton();
+    
+    // Initialize dropdown with saved style
+    var styleSelect = document.getElementById('overlay-style-select');
+    if (styleSelect) {
+      styleSelect.value = overlayStyle;
+      // Show cards on initial load to display current selection
+      toggleStyleCards(true);
+    }
 
     var missingSettings = {};
     Object.keys(DEFAULT_SETTINGS).forEach(function(key) {
@@ -179,6 +218,54 @@
         feature.classList.toggle('active', !newState);
         feature.setAttribute('aria-pressed', String(!newState));
         feature.querySelector('.check-box').textContent = newState ? '' : '✓';
+      });
+    });
+  });
+
+  // Dropdown change event listener for overlay style selection
+  var styleSelect = document.getElementById('overlay-style-select');
+  if (styleSelect) {
+    styleSelect.addEventListener('change', function(e) {
+      var newStyle = this.value;
+      var previousStyle = overlayStyle;
+      overlayStyle = newStyle;
+      
+      // Remove the old updateStyleButtons call since we're using dropdown now
+      saveSettings({ overlayStyle: newStyle }, function() {
+        // Send message to background script to refresh all overlays instantly
+        chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
+          if (tabs && tabs[0] && tabs[0].id) {
+            chrome.runtime.sendMessage({ action: 'refreshOverlayStyle', overlayStyle: newStyle });
+          }
+        });
+      }, function() {
+        // Fallback on save error
+        overlayStyle = previousStyle;
+      });
+    });
+  }
+  document.querySelectorAll('.chip[data-style]').forEach(function(styleBtn) {
+    styleBtn.addEventListener('click', function(e) {
+      e.preventDefault();
+      var selectedButton = this;
+      var newStyle = selectedButton.dataset.style;
+      
+      // Hide the cards after selection
+      toggleStyleCards(false);
+      
+      var previousStyle = overlayStyle;
+      overlayStyle = newStyle;
+      updateStyleButtons();
+      saveSettings({ overlayStyle: newStyle }, function() {
+        // Send message to background script to refresh all overlays
+        chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
+          if (tabs && tabs[0] && tabs[0].id) {
+            chrome.runtime.sendMessage({ action: 'refreshOverlayStyle', overlayStyle: newStyle });
+          }
+        });
+      }, function() {
+        overlayStyle = previousStyle;
+        updateStyleButtons();
       });
     });
   });

@@ -8,7 +8,8 @@ const DEFAULT_SETTINGS = {
   preload5Min: true,
   ignoredDomains: [],
   openSubtitlesApiKey: '',
-  zIndex: 2147483647
+  zIndex: 2147483647,
+  overlayStyle: 'modern'
 };
 
 // Map<tabId, Map<frameId, number>>
@@ -69,6 +70,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS), (result) => {
       sendResponse({ ...DEFAULT_SETTINGS, ...result });
     });
+    return true;
+  }
+
+  // Handle overlay style change - notify all tabs to refresh overlays
+  if (message.action === 'refreshOverlayStyle') {
+    chrome.tabs.query({}, (tabs) => {
+      tabs.forEach((tab) => {
+        if (tab.id && tab.url) {
+          chrome.tabs.sendMessage(tab.id, {
+            action: 'refreshOverlay',
+            overlayStyle: message.overlayStyle
+          }, () => {
+            // Silently ignore errors for tabs without content scripts
+          });
+        }
+      });
+    });
+    sendResponse({ success: true });
     return true;
   }
 

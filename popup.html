@@ -368,6 +368,58 @@
     opacity: 0.55;
     cursor: not-allowed;
   }
+
+  /* Style dropdown styling */
+  .style-dropdown {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    width: 100%;
+    padding: 8px 32px 8px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    background: var(--bg);
+    border: 1.5px solid var(--ink);
+    border-radius: 7px;
+    cursor: pointer;
+    box-shadow: var(--shadow-sm);
+    transition: all 0.12s ease;
+    outline: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'%3E%3Cpath fill='%23111111' d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 12px;
+  }
+
+  .style-dropdown:hover {
+    background: var(--card);
+    border-color: var(--accent);
+  }
+
+  .style-dropdown:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(255, 77, 28, 0.15);
+  }
+
+  [data-theme="dark"] .style-dropdown {
+    color: #f4f3ee;
+  }
+
+  [data-theme="dark"] .style-dropdown:hover {
+    background: var(--card);
+  }
+
+  /* Style cards container */
+  .style-cards {
+    margin-top: 8px;
+    transition: opacity 0.2s ease, max-height 0.3s ease;
+    overflow: hidden;
+  }
+
+  .style-cards.hidden {
+    display: none;
+  }
 </style>
 </head>
 <body>
@@ -449,6 +501,52 @@
       <button type="button" class="dial-btn" data-z-index="100" aria-pressed="false">Normal</button>
       <button type="button" class="dial-btn" data-z-index="9999" aria-pressed="false">Elevated</button>
       <button type="button" class="dial-btn active" data-z-index="2147483647" aria-pressed="true">Max Top</button>
+    </div>
+  </div>
+
+  <div class="layer-box">
+    <div class="layer-head">
+      <span>Overlay Style</span>
+      <select id="overlay-style-select" class="style-dropdown">
+        <option value="modern">Modern - Gradients & blur</option>
+        <option value="minimal">Minimal - Top seek, compact controls</option>
+        <option value="glass">Glass - Floating glass control dock</option>
+        <option value="dark">Dark - Theater-style control panel</option>
+      </select>
+    </div>
+    <!-- Style cards (hidden by default) -->
+    <div id="style-cards-container" class="chip-grid style-cards" style="display: none;">
+      <button type="button" class="chip active" data-style="modern" aria-pressed="true">
+        <span>
+          <span class="chip-label">Modern</span>
+          <span class="chip-hint">Gradients & blur</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true">✓</span>
+      </button>
+
+      <button type="button" class="chip" data-style="minimal" aria-pressed="false">
+        <span>
+          <span class="chip-label">Minimal</span>
+          <span class="chip-hint">Top seek, compact controls</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="chip" data-style="glass" aria-pressed="false">
+        <span>
+          <span class="chip-label">Glass</span>
+          <span class="chip-hint">Floating glass control dock</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true"></span>
+      </button>
+
+      <button type="button" class="chip" data-style="dark" aria-pressed="false">
+        <span>
+          <span class="chip-label">Dark</span>
+          <span class="chip-hint">Theater-style control panel</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true"></span>
+      </button>
     </div>
   </div>
 

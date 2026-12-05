@@ -10,6 +10,7 @@ A Chrome extension that overlays a custom video player on detected video players
 - 🎨 Beautiful gradient design with glass morphism effects
 - 📱 Responsive and mobile-friendly
 - 🔌 Full control via popup menu
+- ✨ **4 Overlay Styles**: Modern, Minimal, Glass, Dark themes
 
 ## Installation
 
@@ -34,6 +35,12 @@ Click the extension icon in the toolbar to access settings:
 - **Ignore domain**: Disable the overlay on the current website; click again to restore it
 - **Overlay Position**: Choose where the overlay appears (top-left, top-right, bottom-left, bottom-right, center)
 - **Overlay Priority**: Set z-index to control layering order
+- **Subtitle Style**: Customize subtitle appearance (size, color, background, position)
+- **Overlay Style**: Choose between 4 visual themes:
+  - **Modern** (default): Gradient backgrounds with blur effects
+  - **Minimal**: Clean, flat design with subtle shadows
+  - **Glass**: Frosted glass effect with light transparency
+  - **Dark**: High contrast dark theme
 
 ### Overlay Controls
 Once enabled, the overlay provides:
@@ -67,6 +74,12 @@ video-overlay-extension/
    - Injects a custom overlay player when enabled
    - Handles user interactions with overlay controls
    - Monitors DOM changes for new videos
+   - Applies selected overlay style (Modern, Minimal, Glass, or Dark)
+
+2. **Background Script** (`background.js`):
+   - Manages extension lifecycle
+   - Stores overlay state in Chrome storage
+   - Communicates between popup and content scripts
 
 2. **Background Script** (`background.js`):
    - Manages extension lifecycle
@@ -113,6 +126,32 @@ Edit `styles.css` to customize:
 1. Try toggling the overlay off and on again
 2. Clear Chrome storage: `chrome://settings/content/privacy` → Site Settings → Storage → Clear data
 3. Reload the page
+
+## Overlay Styles Detail
+
+### Modern (Default)
+- Gradient backgrounds with smooth transitions
+- Purple/pink accent colors
+- Glass morphism blur effects
+- Best for: Dark-themed websites, streaming platforms
+
+### Minimal
+- Clean, flat design
+- Subtle shadows and borders
+- Light color palette
+- Best for: Professional sites, documentation pages
+
+### Glass
+- Frosted glass effect with light transparency
+- White/light backgrounds
+- Soft blur effects
+- Best for: Light-themed websites, portfolios
+
+### Dark
+- High contrast dark theme
+- Red accent progress bar
+- Deep black backgrounds
+- Best for: Gaming sites, media platforms
 
 ## Browser Compatibility
 

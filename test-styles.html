@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Overlay Style Test Page - TopFrame Extension</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+
+    .test-section {
+      background: white;
+      border-radius: 8px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+
+    h1 { color: #333; }
+    h2 { color: #555; font-size: 18px; margin-top: 0; }
+
+    .style-demo {
+      padding: 15px;
+      border-radius: 6px;
+      margin: 10px 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Modern Style */
+    .modern {
+      background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.25) 65%, transparent 100%);
+      color: white;
+    }
+
+    /* Minimal Style */
+    .minimal {
+      background: transparent;
+      border: 1px solid #e2e8f0;
+    }
+
+    /* Glass Style */
+    .glass {
+      background: linear-gradient(to bottom, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.4) 100%);
+    }
+
+    /* Dark Style */
+    .dark {
+      background: linear-gradient(to bottom, rgba(10, 10, 15, 0.95) 0%, rgba(10, 10, 15, 0.7) 65%, transparent 100%);
+    }
+
+    .video-container {
+      position: relative;
+      width: 640px;
+      height: 360px;
+      background: #000;
+      margin: 20px auto;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .video-placeholder {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 24px;
+    }
+
+    .overlay-demo {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+    }
+
+    .bottom-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 12px 10px;
+      border-radius: 6px 6px 0 0;
+      font-size: 11px;
+    }
+
+    .progress-bar {
+      height: 4px;
+      background: rgba(255,255,255,0.3);
+      border-radius: 2px;
+      margin-bottom: 8px;
+    }
+
+    .filled-progress {
+      height: 100%;
+      width: 60%;
+      border-radius: 2px;
+    }
+
+    .modern .progress-bar { background: rgba(255, 255, 255, 0.22); }
+    .modern .filled-progress { background: linear-gradient(90deg, #6366f1 0%, #a855f7 100%); }
+
+    .minimal .progress-bar { background: #e2e8f0; }
+    .minimal .filled-progress { background: #6366f1; }
+
+    .glass .progress-bar { background: rgba(255, 255, 255, 0.4); }
+    .glass .filled-progress { background: linear-gradient(90deg, #6366f1 0%, #a855f7 100%); }
+
+    .dark .progress-bar { background: rgba(255, 255, 255, 0.18); }
+    .dark .filled-progress { background: #f43f5e; }
+
+    button {
+      padding: 6px 12px;
+      border-radius: 4px;
+      border: none;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .modern button:hover { background: rgba(255, 255, 255, 0.16); }
+    .minimal button:hover { background: rgba(255, 255, 255, 0.1); }
+    .glass button:hover { background: rgba(255, 255, 255, 0.3); }
+    .dark button:hover { background: rgba(255, 255, 255, 0.12); }
+
+    .info-box {
+      background: #e7f5ff;
+      border-left: 4px solid #3b82f6;
+      padding: 12px;
+      margin: 10px 0;
+      font-size: 13px;
+    }
+
+    .code-block {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 12px;
+      border-radius: 6px;
+      font-family: 'Monaco', 'Consolas', monospace;
+      font-size: 12px;
+      overflow-x: auto;
+    }
+
+    .style-selector {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0;
+    }
+
+    .style-btn {
+      padding: 8px 16px;
+      background: #3b82f6;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    .style-btn:hover { background: #2563eb; }
+    .style-btn.active { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <h1>🎨 Overlay Style Test Page</h1>
+  
+  <div class="test-section">
+    <h2>Style Selector</h2>
+    <p>Select a style to see how it looks:</p>
+    <div class="style-selector">
+      <button class="style-btn active" data-style="modern">Modern (Default)</button>
+      <button class="style-btn" data-style="minimal">Minimal</button>
+      <button class="style-btn" data-style="glass">Glass</button>
+      <button class="style-btn" data-style="dark">Dark</button>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>Style Comparison</h2>
+    
+    <div class="style-demo modern">
+      <div class="top-bar">
+        <span>Title: Modern Style</span>
+        <button style="margin-left:auto;padding:4px 8px;">⬇️</button>
+      </div>
+      <div class="progress-bar"><div class="filled-progress"></div></div>
+      <div class="bottom-bar">
+        <button▶</button>
+        <span>0:30 / 2:45</span>
+      </div>
+    </div>
+
+    <div class="style-demo minimal" style="margin-top:10px;">
+      <div class="top-bar">
+        <span>Title: Minimal Style</span>
+        <button style="margin-left:auto;padding:4px 8px;">⬇️</button>
+      </div>
+      <div class="progress-bar"><div class="filled-progress"></div></div>
+      <div class="bottom-bar">
+        <button▶</button>
+        <span>0:30 / 2:45</span>
+      </div>
+    </div>
+
+    <div class="style-demo glass" style="margin-top:10px;">
+      <div class="top-bar">
+        <span>Title: Glass Style</span>
+        <button style="margin-left:auto;padding:4px 8px;">⬇️</button>
+      </div>
+      <div class="progress-bar"><div class="filled-progress"></div></div>
+      <div class="bottom-bar">
+        <button▶</button>
+        <span>0:30 / 2:45</span>
+      </div>
+    </div>
+
+    <div class="style-demo dark" style="margin-top:10px;">
+      <div class="top-bar">
+        <span>Title: Dark Style</span>
+        <button style="margin-left:auto;padding:4px 8px;">⬇️</button>
+      </div>
+      <div class="progress-bar"><div class="filled-progress"></div></div>
+      <div class="bottom-bar">
+        <button▶</button>
+        <span>0:30 / 2:45</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>How to Test with Extension</h2>
+    <ol style="line-height:1.8;">
+      <li><strong>Load the extension:</strong> Go to chrome://extensions/, enable Developer mode, and click "Load unpacked" on the video-overlay-extension folder</li>
+      <li><strong>Open any webpage with a video:</strong> For example, YouTube, Vimeo, or any site with HTML5 video</li>
+      <li><strong>Click the extension icon:</strong> This opens the popup settings</li>
+      <li><strong>Select an Overlay Style:</strong> Click one of the 4 style buttons in the "Overlay Style" section</li>
+      <li><strong>Watch the overlay change instantly!</strong></li>
+    </ol>
+  </div>
+
+  <div class="test-section">
+    <h2>Storage Schema</h2>
+    <p>The extension stores these settings in Chrome storage:</p>
+    <div class="code-block">
+{<br>
+  &nbsp;"overlayEnabled": true,<br>
+  &nbsp;"autoEnable": true,<br>
+  &nbsp;"hideNativeControls": true,<br>
+  &nbsp;"autoHideControls": true,<br>
+  &nbsp;"preload5Min": true,<br>
+  &nbsp;"ignoredDomains": [],<br>
+  &nbsp;"zIndex": 2147483647,<br>
+  &nbsp;"overlayStyle": "modern",&nbsp;&nbsp;// NEW! Options: 'modern', 'minimal', 'glass', 'dark'<br>
+  &nbsp;"themeMode": "light"<br>
+}
+    </div>
+  </div>
+
+  <div class="test-section">
+    <h2>JavaScript Test</h2>
+    <p>Run this code to check current overlay style:</p>
+    <div class="code-block">
+// Check current overlay style setting<br>
+chrome.storage.local.get(['overlayStyle'], function(result) {<br>
+  &nbsp;console.log('Current overlay style:', result.overlayStyle);<br>
+});<br><br>
+
+// Change to minimal style<br>
+chrome.storage.local.set({ overlayStyle: 'minimal' }, function() {<br>
+  &nbsp;console.log('Changed to minimal style');<br>
+});
+    </div>
+  </div>
+
+  <script>
+    // Style selector functionality
+    document.querySelectorAll('.style-btn').forEach(btn => {
+      btn.addEventListener('click', function() {
+        document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+        
+        const style = this.dataset.style;
+        console.log('Selected style:', style);
+        
+        // Update demo elements
+        document.querySelectorAll('.style-demo').forEach(demo => {
+          demo.className = 'style-demo ' + style;
+        });
+      });
+    });
+
+    // Auto-update demos on page load to show all styles
+    window.addEventListener('load', function() {
+      console.log('%cOverlay Style Test Page Loaded!', 'color: #3b82f6; font-size: 16px;');
+      console.log('%cTo test with the extension:', 'color: #666;');
+      console.log('1. Load the extension in Chrome');
+      console.log('2. Open a page with HTML5 video');
+      console.log('3. Click the extension icon and select an Overlay Style');
+    });
+  </script>
+</body>
+</html>

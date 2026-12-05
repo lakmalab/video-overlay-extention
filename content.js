@@ -9,7 +9,8 @@
     autoHideControls: true,
     preload5Min: true,
     ignoredDomains: [],
-    zIndex: 2147483647
+    zIndex: 2147483647,
+    overlayStyle: 'modern' // Options: 'modern', 'minimal', 'glass', 'dark'
   };
 
   const PRELOAD_AHEAD_SECONDS = 300; // 5 minutes lookahead
@@ -36,6 +37,62 @@
     color: '#ffffff',
     bg: 'rgba(0, 0, 0, 0.72)',
     bottom: 72
+  };
+
+  // Overlay style presets - DRASTICALLY different UI designs
+  const OVERLAY_STYLES = {
+    modern: {
+      name: 'Modern',
+      topBarBg: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.25) 65%, transparent 100%)',
+      bottomBarBg: 'linear-gradient(to top, rgba(10, 12, 18, 0.94) 0%, rgba(10, 12, 18, 0.6) 65%, transparent 100%)',
+      iconHoverBg: 'rgba(99, 102, 241, 0.2)',
+      progressTrackBg: 'rgba(255, 255, 255, 0.22)',
+      progressFilled: 'linear-gradient(90deg, #6366f1 0%, #a855f7 100%)',
+      popoverBg: 'rgba(15, 17, 26, 0.95)',
+      pillBtnBg: 'rgba(99, 102, 241, 0.15)',
+      pillBtnHover: 'rgba(99, 102, 241, 0.3)',
+      textColor: '#ffffff',
+      fontSize: '13px'
+    },
+    minimal: {
+      name: 'Minimal',
+      topBarBg: 'transparent',
+      bottomBarBg: 'transparent',
+      iconHoverBg: 'rgba(0, 0, 0, 0.05)',
+      progressTrackBg: '#e2e8f0',
+      progressFilled: '#6366f1',
+      popoverBg: 'rgba(255, 255, 255, 0.98)',
+      pillBtnBg: 'rgba(0, 0, 0, 0.03)',
+      pillBtnHover: 'rgba(0, 0, 0, 0.06)',
+      textColor: '#1e293b',
+      fontSize: '11px'
+    },
+    glass: {
+      name: 'Glass',
+      topBarBg: 'linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.6) 45%, rgba(255, 255, 255, 0.3) 100%)',
+      bottomBarBg: 'linear-gradient(to top, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.7) 100%)',
+      iconHoverBg: 'rgba(255, 255, 255, 0.4)',
+      progressTrackBg: 'rgba(236, 240, 241, 0.6)',
+      progressFilled: 'linear-gradient(90deg, #8b5cf6 0%, #ec4899 100%)',
+      popoverBg: 'rgba(255, 255, 255, 0.88)',
+      pillBtnBg: 'rgba(255, 255, 255, 0.3)',
+      pillBtnHover: 'rgba(255, 255, 255, 0.45)',
+      textColor: '#1e293b',
+      fontSize: '14px'
+    },
+    dark: {
+      name: 'Dark',
+      topBarBg: 'linear-gradient(to bottom, rgba(30, 30, 35, 1) 0%, rgba(20, 20, 25, 0.95) 70%, transparent 100%)',
+      bottomBarBg: 'linear-gradient(to top, rgba(30, 30, 35, 1) 0%, rgba(20, 20, 25, 0.9) 70%, transparent 100%)',
+      iconHoverBg: 'rgba(255, 68, 68, 0.15)',
+      progressTrackBg: 'rgba(255, 68, 68, 0.15)',
+      progressFilled: '#f43f5e',
+      popoverBg: 'rgba(30, 30, 35, 0.98)',
+      pillBtnBg: 'rgba(255, 68, 68, 0.1)',
+      pillBtnHover: 'rgba(255, 68, 68, 0.2)',
+      textColor: '#f43f5e',
+      fontSize: '12px'
+    }
   };
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -721,6 +778,23 @@
           <div class="vop-progress-thumb"></div>
         </div>
 
+        <div class="vop-subtitle-timeline" aria-label="Subtitle sync timeline">
+          <div class="vop-subtitle-timeline-heading">
+            <span>Subtitle timeline</span>
+            <span class="vop-subtitle-timeline-offset"></span>
+          </div>
+          <div class="vop-subtitle-timeline-ruler" role="slider" tabindex="0" aria-label="Seek by subtitle time">
+            <div class="vop-subtitle-timeline-ticks"></div>
+            <div class="vop-subtitle-timeline-playhead"></div>
+          </div>
+          <div class="vop-subtitle-timeline-track" aria-label="Drag subtitle cues horizontally to sync">
+            <div class="vop-subtitle-timeline-cues"></div>
+            <div class="vop-subtitle-timeline-playhead"></div>
+          </div>
+          <div class="vop-subtitle-timeline-empty" aria-live="polite"></div>
+          <div class="vop-subtitle-timeline-help">Drag ruler to seek · drag subtitle lane to sync</div>
+        </div>
+
         <div class="vop-controls-row">
           <div class="vop-controls-left">
             <button class="vop-icon-btn vop-play-btn" title="Play / Pause (Space)" type="button">${ICONS.play}</button>
@@ -732,13 +806,14 @@
               <input class="vop-volume-slider" type="range" min="0" max="1" step="0.02" value="1" aria-label="Volume">
             </div>
 
-            <span class="vop-time">0:00 / 0:00</span>
+            <span class="vop-time"><span class="vop-current-time">0:00</span><span class="vop-time-separator"> / </span><span class="vop-duration-time">0:00</span></span>
           </div>
 
           <div class="vop-controls-right">
             <div class="vop-menu-wrap vop-cc-wrap">
               <button class="vop-icon-btn vop-cc-btn" title="Subtitles &amp; OpenSubtitles" type="button">${ICONS.cc}</button>
               <div class="vop-popover vop-cc-popover">
+                <button class="vop-mini-btn vop-sub-settings-toggle" type="button" aria-expanded="false">Subtitle settings</button>
                 <div class="vop-cc-section">
                   <div class="vop-popover-title">Native Subtitles</div>
                   <div class="vop-native-tracks"></div>
@@ -770,17 +845,30 @@
                   <div class="vop-cc-results vop-os-results"></div>
                 </div>
                 <div class="vop-cc-section">
-                  <div class="vop-cc-sync-row">
+                  <div class="vop-cc-search-row">
                     <button class="vop-mini-btn vop-local-sub-btn" type="button">Load .SRT / .VTT</button>
                     <input class="vop-local-sub-input" type="file" accept=".srt,.vtt" style="display:none;">
-                    <div>
+                  </div>
+                </div>
+                <div class="vop-cc-section vop-sub-settings">
+                  <div class="vop-popover-title">Subtitle Sync</div>
+                  <div class="vop-cc-sync-row">
+                    <div class="vop-sub-delay-controls">
                       <button class="vop-mini-btn vop-sub-delay-minus" type="button">-0.5s</button>
                       <span class="vop-sub-offset">0.0s</span>
                       <button class="vop-mini-btn vop-sub-delay-plus" type="button">+0.5s</button>
                     </div>
+                    <label class="vop-sub-step-label">Step
+                      <select class="vop-select vop-sub-delay-step" aria-label="Subtitle delay adjustment step">
+                        <option value="0.1">0.1s</option>
+                        <option value="0.25">0.25s</option>
+                        <option value="0.5" selected>0.5s</option>
+                        <option value="1">1s</option>
+                        <option value="2">2s</option>
+                      </select>
+                    </label>
+                    <button class="vop-mini-btn vop-sub-delay-reset" type="button" title="Reset subtitle delay">Reset</button>
                   </div>
-                </div>
-                <div class="vop-cc-section">
                   <div class="vop-popover-title">Subtitle Style</div>
                   <div class="vop-cc-style-grid">
                     <div class="vop-cc-style-item">
@@ -872,14 +960,24 @@
       progressWrap: root.querySelector('.vop-progress-wrap'),
       progressTooltip: root.querySelector('.vop-progress-tooltip'),
       progressBuffered: root.querySelector('.vop-progress-buffered'),
+      progressTrack: root.querySelector('.vop-progress-track'),
       progressFilled: root.querySelector('.vop-progress-filled'),
       progressThumb: root.querySelector('.vop-progress-thumb'),
+      subtitleTimeline: root.querySelector('.vop-subtitle-timeline'),
+      subtitleTimelineRuler: root.querySelector('.vop-subtitle-timeline-ruler'),
+      subtitleTimelineTicks: root.querySelector('.vop-subtitle-timeline-ticks'),
+      subtitleTimelineTrack: root.querySelector('.vop-subtitle-timeline-track'),
+      subtitleTimelineCues: root.querySelector('.vop-subtitle-timeline-cues'),
+      subtitleTimelineOffset: root.querySelector('.vop-subtitle-timeline-offset'),
+      subtitleTimelineEmpty: root.querySelector('.vop-subtitle-timeline-empty'),
       playBtn: root.querySelector('.vop-play-btn'),
       rewBtn: root.querySelector('.vop-rew-btn'),
       fwdBtn: root.querySelector('.vop-fwd-btn'),
       muteBtn: root.querySelector('.vop-mute-btn'),
       volumeSlider: root.querySelector('.vop-volume-slider'),
       time: root.querySelector('.vop-time'),
+      currentTime: root.querySelector('.vop-current-time'),
+      durationTime: root.querySelector('.vop-duration-time'),
       ccBtn: root.querySelector('.vop-cc-btn'),
       ccMenu: root.querySelector('.vop-cc-popover'),
       nativeTracks: root.querySelector('.vop-native-tracks'),
@@ -895,7 +993,11 @@
       localSubInput: root.querySelector('.vop-local-sub-input'),
       subDelayMinus: root.querySelector('.vop-sub-delay-minus'),
       subDelayPlus: root.querySelector('.vop-sub-delay-plus'),
+      subDelayReset: root.querySelector('.vop-sub-delay-reset'),
+      subDelayStep: root.querySelector('.vop-sub-delay-step'),
       subOffset: root.querySelector('.vop-sub-offset'),
+      subSettingsToggle: root.querySelector('.vop-sub-settings-toggle'),
+      subSettings: root.querySelector('.vop-sub-settings'),
       subSize: root.querySelector('.vop-sub-size'),
       subBg: root.querySelector('.vop-sub-bg'),
       subPos: root.querySelector('.vop-sub-pos'),
@@ -923,10 +1025,37 @@
     const origObjectFit = video.style.objectFit;
     let customCues = [];
     let activeNativeTrack = null;
+    let activeNativeCueListener = null;
+    let nativeTrackFallbackTimer = null;
+    let nativeCueFallback = false;
     let subOffsetSeconds = 0;
+    let subtitleTimelineDrag = null;
+    let lastTimelineRenderBucket = -1;
+    const SUBTITLE_TIMELINE_SECONDS = 60;
     let selectedQualityLabel = '';
     let toastTimer = null;
     let subStyle = { ...DEFAULT_SUB_STYLE };
+    let overlayStyle = settings.overlayStyle || 'modern';
+    let currentOverlayStyle = OVERLAY_STYLES[overlayStyle] || OVERLAY_STYLES.modern;
+
+    function collectStyleElements() {
+      els.pillBtns = root.querySelectorAll('.vop-pill-btn');
+      els.iconBtns = root.querySelectorAll('.vop-icon-btn');
+      els.popoverElements = root.querySelectorAll('.vop-popover');
+      els.topBar = root.querySelector('.vop-top-bar');
+      els.bottomBar = root.querySelector('.vop-bottom-bar');
+      els.pillBtns.forEach((btn) => {
+        btn.addEventListener('mouseenter', () => { btn.style.background = currentOverlayStyle.pillBtnHover; });
+        btn.addEventListener('mouseleave', () => { btn.style.background = currentOverlayStyle.pillBtnBg; });
+      });
+      els.iconBtns.forEach((btn) => {
+        btn.addEventListener('mouseenter', () => {
+          if (!btn.classList.contains('active')) btn.style.background = currentOverlayStyle.iconHoverBg;
+        });
+        btn.addEventListener('mouseleave', () => { btn.style.background = ''; });
+      });
+    }
+    collectStyleElements();
 
     function showToast(msg) {
       els.toast.textContent = msg;
@@ -937,8 +1066,79 @@
       }, 2800);
     }
 
+    function applyOverlayStyle() {
+      const style = currentOverlayStyle;
+      root.classList.remove('vop-style-modern', 'vop-style-minimal', 'vop-style-glass', 'vop-style-dark');
+      root.classList.add(`vop-style-${overlayStyle}`);
+      els.topBar.style.background = style.topBarBg;
+      els.bottomBar.style.background = style.bottomBarBg;
+      els.progressTrack.style.background = style.progressTrackBg;
+      els.progressFilled.style.background = style.progressFilled;
+      els.popoverElements.forEach((el) => {
+        el.style.background = style.popoverBg;
+      });
+      els.pillBtns.forEach((btn) => {
+        btn.style.background = style.pillBtnBg;
+      });
+
+      // Apply text color changes based on style
+      els.topBar.querySelectorAll('.vop-title, .vop-badge').forEach(el => {
+        el.style.color = style.textColor;
+      });
+
+      // Apply font size changes for more drastic differences
+      els.topBar.querySelectorAll('.vop-title').forEach(el => {
+        el.style.fontSize = style.fontSize;
+      });
+
+      // Also change progress tooltip and time display colors
+      if (els.progressTooltip) {
+        els.progressTooltip.style.color = style.textColor;
+      }
+      if (els.time) {
+        els.time.style.color = style.textColor;
+      }
+
+      // Change popover titles based on style
+      const popovers = root.querySelectorAll('.vop-popover');
+      popovers.forEach(popover => {
+        const title = popover.querySelector('.vop-popover-title');
+        if (title) {
+          title.style.color = style.name.toLowerCase() === 'dark' ? '#f43f5e' : (style.name.toLowerCase() === 'glass' ? '#64748b' : '#94a3b8');
+        }
+      });
+    }
+
+    function updateOverlayStyle(styleName) {
+      overlayStyle = Object.prototype.hasOwnProperty.call(OVERLAY_STYLES, styleName) ? styleName : 'modern';
+      currentOverlayStyle = OVERLAY_STYLES[overlayStyle];
+      settings.overlayStyle = overlayStyle;
+      applyOverlayStyle();
+    }
+
     function applySubtitleStyle(next) {
       subStyle = { ...subStyle, ...next };
+      video.classList.remove(
+        'vop-native-size-14', 'vop-native-size-18', 'vop-native-size-22', 'vop-native-size-28',
+        'vop-native-color-white', 'vop-native-color-yellow', 'vop-native-color-cyan', 'vop-native-color-green',
+        'vop-native-bg-dark', 'vop-native-bg-translucent', 'vop-native-bg-none',
+        'vop-native-pos-low', 'vop-native-pos-default', 'vop-native-pos-high'
+      );
+      video.classList.add(
+        `vop-native-size-${[14, 18, 22, 28].includes(Number(subStyle.fontSize)) ? subStyle.fontSize : 18}`,
+        `vop-native-color-${{
+          '#ffffff': 'white',
+          '#fde047': 'yellow',
+          '#67e8f9': 'cyan',
+          '#86efac': 'green'
+        }[subStyle.color] || 'white'}`,
+        `vop-native-bg-${{
+          'rgba(0, 0, 0, 0.72)': 'dark',
+          'rgba(0, 0, 0, 0.35)': 'translucent',
+          transparent: 'none'
+        }[subStyle.bg] || 'dark'}`,
+        `vop-native-pos-${{ 44: 'low', 72: 'default', 110: 'high' }[Number(subStyle.bottom)] || 'default'}`
+      );
       els.subtitleDisplay.style.fontSize = `${subStyle.fontSize}px`;
       els.subtitleDisplay.style.color = subStyle.color;
       els.subtitleDisplay.style.background = subStyle.bg;
@@ -955,18 +1155,62 @@
       });
     }
 
-    chrome.storage.local.get(['subtitleStyle'], (res) => {
+    function setActiveNativeTrack(track) {
+      clearTimeout(nativeTrackFallbackTimer);
+      nativeTrackFallbackTimer = null;
+      if (activeNativeTrack && activeNativeCueListener) {
+        activeNativeTrack.removeEventListener('cuechange', activeNativeCueListener);
+      }
+      activeNativeTrack = track;
+      activeNativeCueListener = track ? renderSubtitleCue : null;
+      nativeCueFallback = false;
+      video.classList.remove('vop-native-cue-style');
+      if (track) {
+        track.addEventListener('cuechange', activeNativeCueListener);
+        nativeTrackFallbackTimer = setTimeout(() => {
+          if (activeNativeTrack !== track) return;
+          const cues = track.cues ? Array.from(track.cues) : [];
+          if (!cues.length) {
+            nativeCueFallback = true;
+            video.classList.add('vop-native-cue-style');
+            track.mode = 'showing';
+            els.subtitleDisplay.style.display = 'none';
+          } else {
+            renderSubtitleCue(true);
+          }
+        }, 1200);
+      }
+    }
+
+    let subDelayStep = 0.5;
+    chrome.storage.local.get(['subtitleStyle', 'overlayStyle', 'subtitleDelayStep'], (res) => {
+      if (chrome.runtime.lastError) {
+        showToast('Could not load subtitle settings.');
+        return;
+      }
       if (res && res.subtitleStyle) {
         applySubtitleStyle(res.subtitleStyle);
       } else {
         applySubtitleStyle(DEFAULT_SUB_STYLE);
       }
+      const savedDelayStep = Number(res && res.subtitleDelayStep);
+      if ([0.1, 0.25, 0.5, 1, 2].includes(savedDelayStep)) {
+        subDelayStep = savedDelayStep;
+        els.subDelayStep.value = String(subDelayStep);
+      }
+      if (res && res.overlayStyle) {
+        overlayStyle = res.overlayStyle;
+        currentOverlayStyle = OVERLAY_STYLES[overlayStyle] || OVERLAY_STYLES.modern;
+      }
+      applyOverlayStyle();
+      renderSubtitleOffset();
     });
 
     function closeAllPopovers(except) {
       [els.speedMenu, els.ccMenu, els.zoomMenu, els.qualityMenu].forEach((m) => {
         if (m !== except) m.classList.remove('open');
       });
+      root.classList.remove('vop-sub-timeline-open');
     }
 
     function applyZoom(zoom, fit) {
@@ -1016,10 +1260,10 @@
         offBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           tracks.forEach((t) => { t.mode = 'disabled'; });
-          activeNativeTrack = null;
+          setActiveNativeTrack(null);
           customCues = [];
           els.ccBtn.classList.remove('active');
-          renderSubtitleCue();
+          renderSubtitleCue(true);
           renderNativeTracks();
         });
         els.nativeTracks.appendChild(offBtn);
@@ -1041,21 +1285,17 @@
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             customCues = [];
-            activeNativeTrack = track;
+            setActiveNativeTrack(track);
             tracks.forEach((t, i) => {
               if (i === idx) {
-                // Use 'hidden' if cues are accessible so our custom renderer handles sync/offset, else 'showing'
+                // Render native cues in the overlay so subtitle styling and delay apply consistently.
                 t.mode = 'hidden';
-                const hasReadableCues = t.cues && t.cues.length > 0;
-                if (!hasReadableCues) {
-                  t.mode = 'showing';
-                }
               } else {
                 t.mode = 'disabled';
               }
             });
             els.ccBtn.classList.add('active');
-            renderSubtitleCue();
+            renderSubtitleCue(true);
             renderNativeTracks();
           });
           els.nativeTracks.appendChild(btn);
@@ -1071,11 +1311,12 @@
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             customCues = [];
-            activeNativeTrack = null;
+            setActiveNativeTrack(null);
             if (opt.element) opt.element.click();
             els.ccBtn.classList.toggle('active', !/^(off|none|disable)/i.test(opt.label));
-            renderSubtitleCue();
+            renderSubtitleCue(true);
             els.ccMenu.classList.remove('open');
+            root.classList.remove('vop-sub-timeline-open');
           });
           els.nativeTracks.appendChild(btn);
         });
@@ -1131,8 +1372,12 @@
       });
     }
 
-    function renderSubtitleCue() {
+    function renderSubtitleCue(forceTimeline) {
+      renderSubtitleTimeline(forceTimeline);
       const t = (video.currentTime || 0) - subOffsetSeconds;
+      if (activeNativeTrack && !nativeCueFallback && activeNativeTrack.mode !== 'hidden') {
+        activeNativeTrack.mode = 'hidden';
+      }
 
       // 1. Custom cues (OpenSubtitles or local .srt/.vtt)
       if (customCues.length > 0) {
@@ -1146,21 +1391,126 @@
         return;
       }
 
-      // 2. Native textTrack cues when mode === 'hidden' and cues are readable
-      if (activeNativeTrack && activeNativeTrack.mode === 'hidden' && activeNativeTrack.cues) {
-        const cues = Array.from(activeNativeTrack.cues);
-        const active = cues.filter((c) => t >= c.startTime && t <= c.endTime);
-        if (active.length > 0) {
-          els.subtitleDisplay.textContent = active.map((c) => (c.text || '').replace(/<[^>]+>/g, '')).join('\n');
-          els.subtitleDisplay.style.display = 'block';
-        } else {
-          els.subtitleDisplay.style.display = 'none';
+      // 2. Render readable native cues in the overlay for style and sync control.
+      if (activeNativeTrack) {
+        const cues = activeNativeTrack.cues ? Array.from(activeNativeTrack.cues) : [];
+        if (cues.length) {
+          clearTimeout(nativeTrackFallbackTimer);
+          nativeTrackFallbackTimer = null;
+          if (nativeCueFallback) {
+            nativeCueFallback = false;
+            video.classList.remove('vop-native-cue-style');
+            if (activeNativeTrack.mode !== 'hidden') activeNativeTrack.mode = 'hidden';
+          }
+          const active = cues.filter((c) => t >= c.startTime && t <= c.endTime);
+          if (active.length > 0) {
+            els.subtitleDisplay.textContent = active.map((c) => (c.text || '').replace(/<[^>]+>/g, '')).join('\n');
+            els.subtitleDisplay.style.display = 'block';
+          } else {
+            els.subtitleDisplay.style.display = 'none';
+          }
+          return;
         }
-        return;
+        if (nativeCueFallback) {
+          els.subtitleDisplay.style.display = 'none';
+          els.subtitleDisplay.textContent = '';
+          return;
+        }
       }
 
       els.subtitleDisplay.style.display = 'none';
       els.subtitleDisplay.textContent = '';
+    }
+
+    function getSubtitleTimelineCues() {
+      if (customCues.length > 0) {
+        return customCues.map((cue) => ({ start: cue.start, end: cue.end, text: cue.text }));
+      }
+      if (!activeNativeTrack || !activeNativeTrack.cues) return [];
+      return Array.from(activeNativeTrack.cues).map((cue) => ({
+        start: cue.startTime,
+        end: cue.endTime,
+        text: String(cue.text || '').replace(/<[^>]+>/g, ' ')
+      }));
+    }
+
+    function getSubtitleTimelineWindow() {
+      const duration = video.duration;
+      const current = video.currentTime || 0;
+      if (!Number.isFinite(duration) || duration <= 0) return null;
+      const span = Math.min(SUBTITLE_TIMELINE_SECONDS, duration);
+      const start = Math.max(0, Math.min(current - span / 2, duration - span));
+      return { start, end: start + span, current };
+    }
+
+    function renderSubtitleTimeline(force) {
+      if (!root.classList.contains('vop-sub-timeline-open')) return;
+      const current = video.currentTime || 0;
+      const bucket = Math.floor(current * 2);
+      if (!force && bucket === lastTimelineRenderBucket) return;
+      lastTimelineRenderBucket = bucket;
+
+      const window = getSubtitleTimelineWindow();
+      const cues = getSubtitleTimelineCues().filter((cue) =>
+        Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.end >= cue.start
+      );
+      els.subtitleTimelineTicks.textContent = '';
+      els.subtitleTimelineCues.textContent = '';
+
+      if (!window || cues.length === 0) {
+        els.subtitleTimeline.classList.add('is-empty');
+        els.subtitleTimelineEmpty.textContent = !window
+          ? 'Timeline is unavailable until the video duration is known.'
+          : nativeCueFallback
+            ? 'This native track does not expose cue timing. Load an SRT/VTT file to use the timeline.'
+            : 'Select a subtitle track or load an SRT/VTT file to see its cues.';
+        return;
+      }
+
+      els.subtitleTimeline.classList.remove('is-empty');
+      const span = window.end - window.start;
+      const toPercent = (time) => Math.min(100, Math.max(0, ((time - window.start) / span) * 100));
+      const playheadPosition = `${toPercent(window.current)}%`;
+      els.subtitleTimelineRuler.querySelector('.vop-subtitle-timeline-playhead').style.left = playheadPosition;
+      els.subtitleTimelineTrack.querySelector('.vop-subtitle-timeline-playhead').style.left = playheadPosition;
+      els.subtitleTimelineRuler.setAttribute('aria-valuemin', '0');
+      els.subtitleTimelineRuler.setAttribute('aria-valuemax', String(Math.floor(video.duration)));
+      els.subtitleTimelineRuler.setAttribute('aria-valuenow', String(Math.floor(window.current)));
+      els.subtitleTimelineRuler.setAttribute('aria-valuetext', formatTime(window.current));
+
+      const firstTick = Math.ceil(window.start / 10) * 10;
+      for (let time = firstTick; time <= window.end; time += 10) {
+        const tick = document.createElement('div');
+        tick.className = 'vop-subtitle-timeline-tick';
+        tick.style.left = `${toPercent(time)}%`;
+        const label = document.createElement('span');
+        label.textContent = formatTime(time);
+        tick.appendChild(label);
+        els.subtitleTimelineTicks.appendChild(tick);
+      }
+
+      const laneEnds = [-Infinity, -Infinity];
+      cues
+        .filter((cue) => cue.end + subOffsetSeconds >= window.start && cue.start + subOffsetSeconds <= window.end)
+        .sort((a, b) => a.start - b.start)
+        .forEach((cue) => {
+          const cueStart = cue.start + subOffsetSeconds;
+          const cueEnd = cue.end + subOffsetSeconds;
+          let lane = laneEnds.findIndex((end) => cueStart >= end);
+          if (lane < 0) lane = 0;
+          laneEnds[lane] = cueEnd;
+
+          const item = document.createElement('div');
+          item.className = 'vop-subtitle-timeline-cue';
+          if (window.current >= cueStart && window.current <= cueEnd) item.classList.add('current');
+          item.style.left = `${toPercent(Math.max(cueStart, window.start))}%`;
+          item.style.width = `${Math.max(1.5, toPercent(Math.min(cueEnd, window.end)) - toPercent(Math.max(cueStart, window.start)))}%`;
+          item.style.top = `${3 + lane * 19}px`;
+          const cueText = String(cue.text || '').replace(/\s+/g, ' ').trim();
+          item.textContent = cueText;
+          item.title = `${formatTime(cueStart)} — ${cueText}`;
+          els.subtitleTimelineCues.appendChild(item);
+        });
     }
 
     function showControls() {
@@ -1202,7 +1552,8 @@
         els.progressBuffered.style.width = `${bufPct}%`;
       }
 
-      els.time.textContent = `${formatTime(current)} / ${formatTime(duration)}`;
+      els.currentTime.textContent = formatTime(current);
+      els.durationTime.textContent = formatTime(duration);
       renderSubtitleCue();
 
       const muted = video.muted || video.volume === 0;
@@ -1434,6 +1785,10 @@
           }
         });
         els.ccMenu.classList.add('open');
+        if (els.subSettingsToggle.getAttribute('aria-expanded') === 'true') {
+          root.classList.add('vop-sub-timeline-open');
+          renderSubtitleTimeline(true);
+        }
       }
       showControls();
     });
@@ -1512,8 +1867,9 @@
                     return;
                   }
                   customCues = parseSubtitles(dlRes.text);
+                  setActiveNativeTrack(null);
                   Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
-                  renderSubtitleCue();
+                  renderSubtitleCue(true);
                   els.ccBtn.classList.add('active');
                   els.osStatus.textContent = `Loaded ${customCues.length} cues (${dlRes.fileName})`;
                   loadBtn.textContent = 'Loaded';
@@ -1555,8 +1911,9 @@
       const reader = new FileReader();
       reader.onload = () => {
         customCues = parseSubtitles(String(reader.result || ''));
+        setActiveNativeTrack(null);
         Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
-        renderSubtitleCue();
+        renderSubtitleCue(true);
         els.ccBtn.classList.add('active');
         els.osStatus.textContent = `Loaded ${customCues.length} cues from ${file.name}`;
       };
@@ -1565,22 +1922,142 @@
 
     els.subDelayMinus.addEventListener('click', (e) => {
       e.stopPropagation();
-      subOffsetSeconds = Math.round((subOffsetSeconds - 0.5) * 10) / 10;
-      els.subOffset.textContent = `${subOffsetSeconds >= 0 ? '+' : ''}${subOffsetSeconds.toFixed(1)}s`;
-      renderSubtitleCue();
+      adjustSubtitleDelay(-subDelayStep);
     });
 
     els.subDelayPlus.addEventListener('click', (e) => {
       e.stopPropagation();
-      subOffsetSeconds = Math.round((subOffsetSeconds + 0.5) * 10) / 10;
-      els.subOffset.textContent = `${subOffsetSeconds >= 0 ? '+' : ''}${subOffsetSeconds.toFixed(1)}s`;
+      adjustSubtitleDelay(subDelayStep);
+    });
+
+    function renderSubtitleOffset() {
+      const offset = `${subOffsetSeconds >= 0 ? '+' : ''}${subOffsetSeconds.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}s`;
+      els.subOffset.textContent = offset;
+      els.subtitleTimelineOffset.textContent = `Offset ${offset}`;
+      els.subDelayMinus.textContent = `-${subDelayStep}s`;
+      els.subDelayPlus.textContent = `+${subDelayStep}s`;
+      renderSubtitleTimeline(true);
+    }
+
+    function adjustSubtitleDelay(change) {
+      if (nativeCueFallback) {
+        showToast('This native track does not expose cue timing. Load an SRT/VTT file to sync it.');
+        return;
+      }
+      subOffsetSeconds = Math.round((subOffsetSeconds + change) * 100) / 100;
+      renderSubtitleOffset();
       renderSubtitleCue();
+    }
+
+    els.subDelayStep.addEventListener('change', (e) => {
+      e.stopPropagation();
+      subDelayStep = Number(els.subDelayStep.value);
+      renderSubtitleOffset();
+      chrome.storage.local.set({ subtitleDelayStep: subDelayStep }, () => {
+        if (chrome.runtime.lastError) showToast('Could not save subtitle sync step.');
+      });
+    });
+
+    els.subDelayReset.addEventListener('click', (e) => {
+      e.stopPropagation();
+      subOffsetSeconds = 0;
+      renderSubtitleOffset();
+      renderSubtitleCue();
+    });
+
+    function beginSubtitleTimelineDrag(event, type) {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (type === 'sync' && getSubtitleTimelineCues().length === 0) return;
+
+      const timelineWindow = getSubtitleTimelineWindow();
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (!timelineWindow || rect.width <= 0) return;
+
+      subtitleTimelineDrag = {
+        type,
+        pointerId: event.pointerId,
+        target: event.currentTarget,
+        startX: event.clientX,
+        rectLeft: rect.left,
+        rectWidth: rect.width,
+        startOffset: subOffsetSeconds,
+        windowStart: timelineWindow.start,
+        windowEnd: timelineWindow.end
+      };
+      isSeeking = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      updateSubtitleTimelineDrag(event);
+      showControls();
+    }
+
+    function updateSubtitleTimelineDrag(event) {
+      if (!subtitleTimelineDrag || subtitleTimelineDrag.pointerId !== event.pointerId) return;
+      const drag = subtitleTimelineDrag;
+      if (drag.type === 'seek') {
+        const ratio = Math.min(1, Math.max(0, (event.clientX - drag.rectLeft) / drag.rectWidth));
+        video.currentTime = Math.min(video.duration, Math.max(0, drag.windowStart + ratio * (drag.windowEnd - drag.windowStart)));
+        syncUI();
+        renderSubtitleTimeline(true);
+        return;
+      }
+
+      const change = ((event.clientX - drag.startX) / drag.rectWidth) * (drag.windowEnd - drag.windowStart);
+      subOffsetSeconds = Math.round((drag.startOffset + change) * 100) / 100;
+      renderSubtitleOffset();
+      renderSubtitleCue();
+    }
+
+    function endSubtitleTimelineDrag(event) {
+      if (!subtitleTimelineDrag || subtitleTimelineDrag.pointerId !== event.pointerId) return;
+      const target = subtitleTimelineDrag.target;
+      subtitleTimelineDrag = null;
+      isSeeking = false;
+      if (target.hasPointerCapture(event.pointerId)) {
+        target.releasePointerCapture(event.pointerId);
+      }
+      syncUI();
+      showControls();
+    }
+
+    els.subtitleTimelineRuler.addEventListener('pointerdown', (event) => {
+      beginSubtitleTimelineDrag(event, 'seek');
+    });
+    els.subtitleTimelineTrack.addEventListener('pointerdown', (event) => {
+      beginSubtitleTimelineDrag(event, 'sync');
+    });
+    [els.subtitleTimelineRuler, els.subtitleTimelineTrack].forEach((timelinePart) => {
+      timelinePart.addEventListener('pointermove', updateSubtitleTimelineDrag);
+      timelinePart.addEventListener('pointerup', endSubtitleTimelineDrag);
+      timelinePart.addEventListener('pointercancel', endSubtitleTimelineDrag);
+    });
+    els.subtitleTimelineRuler.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const change = event.key === 'ArrowLeft' ? -1 : 1;
+      video.currentTime = Math.min(video.duration, Math.max(0, (video.currentTime || 0) + change));
+      syncUI();
+      renderSubtitleTimeline(true);
+    });
+
+    els.subSettingsToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isExpanded = els.subSettingsToggle.getAttribute('aria-expanded') === 'true';
+      const willExpand = !isExpanded;
+      els.subSettingsToggle.setAttribute('aria-expanded', String(willExpand));
+      els.subSettings.classList.toggle('open', willExpand);
+      root.classList.toggle('vop-sub-timeline-open', willExpand && els.ccMenu.classList.contains('open'));
+      renderSubtitleTimeline(true);
     });
 
     // Subtitle style controls
     function saveSubStyle(patch) {
       applySubtitleStyle(patch);
-      chrome.storage.local.set({ subtitleStyle: subStyle });
+      chrome.storage.local.set({ subtitleStyle: subStyle }, () => {
+        if (chrome.runtime.lastError) showToast('Could not save subtitle style.');
+      });
     }
 
     els.subSize.addEventListener('change', (e) => {
@@ -1680,7 +2157,8 @@
       if (Number.isFinite(video.duration) && video.duration > 0) {
         const targetTime = ratio * video.duration;
         video.currentTime = targetTime;
-        els.time.textContent = `${formatTime(targetTime)} / ${formatTime(video.duration)}`;
+        els.currentTime.textContent = formatTime(targetTime);
+        els.durationTime.textContent = formatTime(video.duration);
       }
     }
 
@@ -1782,7 +2260,7 @@
       if (els.ccMenu.classList.contains('open')) {
         renderNativeTracks();
       }
-      renderSubtitleCue();
+      renderSubtitleCue(true);
     };
     if (video.textTracks && video.textTracks.addEventListener) {
       video.textTracks.addEventListener('addtrack', onTrackListChange);
@@ -1805,9 +2283,11 @@
       root,
       syncUI,
       syncPosition,
+      updateOverlayStyle,
       destroy() {
         clearTimeout(hideTimer);
         clearTimeout(toastTimer);
+        setActiveNativeTrack(null);
         prefetcher.destroy();
         attrObserver.disconnect();
         resizeObserver.disconnect();
@@ -1993,6 +2473,18 @@
         changed = true;
       }
     }
+
+    // Handle overlay style change specifically
+    if (changes.overlayStyle) {
+      const newOverlayStyle = settings.overlayStyle || 'modern';
+      overlays.forEach((inst) => {
+        inst.updateOverlayStyle(newOverlayStyle);
+      });
+      // Also send message to background script to refresh all tabs
+      chrome.runtime.sendMessage({ action: 'refreshOverlayStyle', overlayStyle: newOverlayStyle }, () => {
+        // Silently ignore errors
+      });
+    }
     if (!changed) return;
 
     if (!settings.overlayEnabled || isCurrentDomainIgnored()) {
@@ -2042,6 +2534,17 @@
         videoCount: document.querySelectorAll('video').length,
         activeOverlays: overlays.size
       });
+      return true;
+    }
+
+    // Handle refresh overlay style request from background script
+    if (message.action === 'refreshOverlay') {
+      const newOverlayStyle = message.overlayStyle || settings.overlayStyle || 'modern';
+      overlays.forEach((inst) => {
+        inst.updateOverlayStyle(newOverlayStyle);
+      });
+      settings.overlayStyle = newOverlayStyle;
+      sendResponse({ success: true });
       return true;
     }
 
