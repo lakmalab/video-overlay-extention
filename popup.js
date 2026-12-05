@@ -1,156 +1,217 @@
-// Popup script - handles extension settings and active tab status
 (function() {
   'use strict';
 
-  const DEFAULT_SETTINGS = {
+  var DEFAULT_SETTINGS = {
     overlayEnabled: true,
     autoEnable: true,
     hideNativeControls: true,
     autoHideControls: true,
     preload5Min: true,
-    zIndex: 2147483647
+    themeMode: 'light',
+    zIndex: 2147483647,
+    ignoredDomains: []
   };
+  var overlayToggle = document.getElementById('overlay-toggle');
+  var statusText = document.getElementById('status-text');
+  var scanCount = document.getElementById('scan-count');
+  var themeToggle = document.getElementById('theme-toggle');
+  var ignoreDomainButton = document.getElementById('ignore-domain-btn');
+  var activeDomain = null;
+  var ignoredDomains = [];
 
-  const overlayToggle = document.getElementById('overlay-toggle');
-  const autoEnableToggle = document.getElementById('auto-enable-toggle');
-  const hideNativeToggle = document.getElementById('hide-native-toggle');
-  const autoHideToggle = document.getElementById('auto-hide-toggle');
-  const preload5MinToggle = document.getElementById('preload-5min-toggle');
-  const zIndexSelect = document.getElementById('zindex-select');
-  const refreshBtn = document.getElementById('refresh-btn');
-  const statusDisplay = document.getElementById('status-display');
-  const statusText = document.getElementById('status-text');
-  const videoCountBadge = document.getElementById('video-count-badge');
+  function showStorageError() {
+    statusText.textContent = '● ERROR // SETTINGS NOT SAVED';
+  }
 
-  function updateStatus(enabled) {
-    if (enabled) {
-      statusDisplay.className = 'status-bar active';
-      statusText.textContent = 'Custom player overlay active';
-    } else {
-      statusDisplay.className = 'status-bar inactive';
-      statusText.textContent = 'Overlay is disabled';
+  function saveSettings(settings, onSuccess, onFailure) {
+    chrome.storage.local.set(settings, function() {
+      if (chrome.runtime.lastError) {
+        if (onFailure) onFailure();
+        showStorageError();
+        return;
+      }
+      if (onSuccess) onSuccess();
+    });
+  }
+
+  function renderOverlayStatus() {
+    var isEnabled = overlayToggle.checked;
+    document.querySelector('.led').style.backgroundColor = isEnabled ? '#00c853' : '#999';
+    statusText.textContent = isEnabled ? '● READY // ACTIVE' : '● STANDBY';
+  }
+
+  function renderTheme(mode) {
+    var isDark = mode === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    themeToggle.dataset.mode = isDark ? 'dark' : 'light';
+    themeToggle.textContent = isDark ? '☀' : '☾';
+    themeToggle.setAttribute('aria-pressed', String(isDark));
+    themeToggle.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+    themeToggle.title = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+  }
+
+  function renderZIndex(value) {
+    var buttons = document.querySelectorAll('.dial-btn');
+    buttons.forEach(function(button) {
+      var isSelected = Number(button.dataset.zIndex) === Number(value);
+      button.classList.toggle('active', isSelected);
+      button.setAttribute('aria-pressed', String(isSelected));
+    });
+    document.getElementById('zindex-title').textContent = 'z: ' + value;
+  }
+
+  function normalizeDomain(domain) {
+    return typeof domain === 'string'
+      ? domain.toLowerCase().replace(/\.$/, '').replace(/^www\./, '')
+      : '';
+  }
+
+  function renderIgnoreDomainButton() {
+    if (!activeDomain) {
+      ignoreDomainButton.disabled = true;
+      ignoreDomainButton.textContent = 'Domain unavailable';
+      ignoreDomainButton.title = 'Ignoring is available on regular websites';
+      ignoreDomainButton.setAttribute('aria-pressed', 'false');
+      return;
     }
+
+    var isIgnored = ignoredDomains.some(function(domain) {
+      return normalizeDomain(domain) === activeDomain;
+    });
+    ignoreDomainButton.disabled = false;
+    ignoreDomainButton.textContent = isIgnored ? 'Unignore domain' : 'Ignore domain';
+    ignoreDomainButton.title = (isIgnored ? 'Enable TopFrame on ' : 'Ignore ') + activeDomain;
+    ignoreDomainButton.setAttribute('aria-pressed', String(isIgnored));
   }
 
-  function updateVideoCount(count) {
-    const n = Number.isFinite(count) ? count : 0;
-    videoCountBadge.textContent = `${n} ${n === 1 ? 'video' : 'videos'}`;
-  }
+  chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
+    if (!chrome.runtime.lastError && tabs && tabs[0] && tabs[0].url) {
+      try {
+        var tabUrl = new URL(tabs[0].url);
+        if (tabUrl.protocol === 'http:' || tabUrl.protocol === 'https:') {
+          activeDomain = normalizeDomain(tabUrl.hostname);
+        }
+      } catch (error) {
+        activeDomain = null;
+      }
+    }
+    renderIgnoreDomainButton();
+  });
 
-  function sendToActiveTab(message, callback) {
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const tab = tabs && tabs[0];
-      if (!tab || !tab.id) {
-        if (callback) callback(null);
+  chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS), function(result) {
+    if (chrome.runtime.lastError) {
+      showStorageError();
+      return;
+    }
+
+    var settings = Object.assign({}, DEFAULT_SETTINGS, result);
+    overlayToggle.checked = settings.overlayEnabled;
+    ignoredDomains = Array.isArray(settings.ignoredDomains) ? settings.ignoredDomains : [];
+    renderOverlayStatus();
+    renderTheme(settings.themeMode);
+    renderZIndex(settings.zIndex);
+    renderIgnoreDomainButton();
+
+    var missingSettings = {};
+    Object.keys(DEFAULT_SETTINGS).forEach(function(key) {
+      if (result[key] === undefined) missingSettings[key] = DEFAULT_SETTINGS[key];
+    });
+    if (Object.keys(missingSettings).length) saveSettings(missingSettings);
+
+    document.querySelectorAll('.chip[data-setting]').forEach(function(feature) {
+      var isEnabled = Boolean(settings[feature.dataset.setting]);
+      feature.classList.toggle('active', isEnabled);
+      feature.setAttribute('aria-pressed', String(isEnabled));
+      feature.querySelector('.check-box').textContent = isEnabled ? '✓' : '';
+    });
+  });
+
+  overlayToggle.addEventListener('change', function() {
+    var newState = overlayToggle.checked;
+    saveSettings({ overlayEnabled: newState }, function() {
+      renderOverlayStatus();
+    }, function() {
+      overlayToggle.checked = !newState;
+      renderOverlayStatus();
+    });
+  });
+
+  themeToggle.addEventListener('click', function() {
+    var newMode = themeToggle.dataset.mode === 'dark' ? 'light' : 'dark';
+    saveSettings({ themeMode: newMode }, function() {
+      renderTheme(newMode);
+    }, function() {
+      renderTheme(newMode === 'dark' ? 'light' : 'dark');
+    });
+  });
+
+  ignoreDomainButton.addEventListener('click', function() {
+    if (!activeDomain) return;
+
+    var isIgnored = ignoredDomains.some(function(domain) {
+      return normalizeDomain(domain) === activeDomain;
+    });
+    var updatedDomains = isIgnored
+      ? ignoredDomains.filter(function(domain) { return normalizeDomain(domain) !== activeDomain; })
+      : ignoredDomains.concat(activeDomain);
+
+    ignoreDomainButton.disabled = true;
+    saveSettings({ ignoredDomains: updatedDomains }, function() {
+      ignoredDomains = updatedDomains;
+      renderIgnoreDomainButton();
+    }, function() {
+      renderIgnoreDomainButton();
+    });
+  });
+
+  document.querySelectorAll('.chip[data-setting]').forEach(function(feature) {
+    feature.addEventListener('click', function() {
+      var setting = feature.dataset.setting;
+      var newState = !feature.classList.contains('active');
+      feature.classList.toggle('active', newState);
+      feature.setAttribute('aria-pressed', String(newState));
+      feature.querySelector('.check-box').textContent = newState ? '✓' : '';
+      saveSettings((function() {
+        var update = {};
+        update[setting] = newState;
+        return update;
+      })(), null, function() {
+        feature.classList.toggle('active', !newState);
+        feature.setAttribute('aria-pressed', String(!newState));
+        feature.querySelector('.check-box').textContent = newState ? '' : '✓';
+      });
+    });
+  });
+
+  document.querySelectorAll('.dial-btn[data-z-index]').forEach(function(button) {
+    button.addEventListener('click', function() {
+      var value = Number(button.dataset.zIndex);
+      saveSettings({ zIndex: value }, function() {
+        renderZIndex(value);
+      }, function() {
+        var activeButton = document.querySelector('.dial-btn.active');
+        renderZIndex(activeButton ? activeButton.dataset.zIndex : DEFAULT_SETTINGS.zIndex);
+      });
+    });
+  });
+
+  document.getElementById('rescan-btn').addEventListener('click', function() {
+    var button = this;
+    button.disabled = true;
+    chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
+      if (chrome.runtime.lastError || !tabs || !tabs[0] || tabs[0].id === undefined) {
+        scanCount.textContent = 'Unavailable';
+        button.disabled = false;
         return;
       }
-      chrome.tabs.sendMessage(tab.id, message, (response) => {
-        if (chrome.runtime.lastError) {
-          // Content script may not be injected on restricted pages (chrome://, etc.)
-          if (callback) callback(null);
-          return;
+      chrome.tabs.sendMessage(tabs[0].id, { action: 'rescanVideos' }, function(response) {
+        if (chrome.runtime.lastError || !response || !response.success) {
+          scanCount.textContent = 'Unavailable';
+        } else {
+          scanCount.textContent = response.videoCount + ' VID';
         }
-        if (callback) callback(response);
+        button.disabled = false;
       });
     });
-  }
-
-  function broadcastToAllTabs(message) {
-    chrome.tabs.query({}, (tabs) => {
-      if (!tabs) return;
-      tabs.forEach((tab) => {
-        if (!tab.id) return;
-        chrome.tabs.sendMessage(tab.id, message, () => {
-          // Ignore errors for tabs without content script
-          void chrome.runtime.lastError;
-        });
-      });
-    });
-  }
-
-  function queryActiveTabStatus() {
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const tab = tabs && tabs[0];
-      if (!tab || typeof tab.id !== 'number') {
-        updateVideoCount(0);
-        return;
-      }
-      chrome.runtime.sendMessage({ action: 'getTabVideoCount', tabId: tab.id }, (response) => {
-        if (chrome.runtime.lastError || !response) {
-          updateVideoCount(0);
-          return;
-        }
-        updateVideoCount(response.videoCount);
-      });
-    });
-  }
-
-  function loadState() {
-    chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS), (result) => {
-      const settings = { ...DEFAULT_SETTINGS, ...result };
-
-      overlayToggle.checked = Boolean(settings.overlayEnabled);
-      autoEnableToggle.checked = Boolean(settings.autoEnable);
-      hideNativeToggle.checked = Boolean(settings.hideNativeControls);
-      autoHideToggle.checked = Boolean(settings.autoHideControls);
-      preload5MinToggle.checked = Boolean(settings.preload5Min);
-      zIndexSelect.value = String(settings.zIndex);
-
-      updateStatus(settings.overlayEnabled);
-      queryActiveTabStatus();
-    });
-  }
-
-  overlayToggle.addEventListener('change', () => {
-    const isChecked = overlayToggle.checked;
-    chrome.storage.local.set({ overlayEnabled: isChecked }, () => {
-      updateStatus(isChecked);
-      broadcastToAllTabs({
-        action: isChecked ? 'toggleOverlay' : 'removeOverlay',
-        newState: isChecked
-      });
-      setTimeout(queryActiveTabStatus, 150);
-    });
   });
-
-  autoEnableToggle.addEventListener('change', () => {
-    const isChecked = autoEnableToggle.checked;
-    chrome.storage.local.set({ autoEnable: isChecked });
-  });
-
-  hideNativeToggle.addEventListener('change', () => {
-    const isChecked = hideNativeToggle.checked;
-    chrome.storage.local.set({ hideNativeControls: isChecked }, () => {
-      broadcastToAllTabs({ action: 'updateSettings' });
-    });
-  });
-
-  autoHideToggle.addEventListener('change', () => {
-    const isChecked = autoHideToggle.checked;
-    chrome.storage.local.set({ autoHideControls: isChecked }, () => {
-      broadcastToAllTabs({ action: 'updateSettings' });
-    });
-  });
-
-  preload5MinToggle.addEventListener('change', () => {
-    const isChecked = preload5MinToggle.checked;
-    chrome.storage.local.set({ preload5Min: isChecked }, () => {
-      broadcastToAllTabs({ action: 'updateSettings' });
-    });
-  });
-
-  zIndexSelect.addEventListener('change', () => {
-    const zIndex = parseInt(zIndexSelect.value, 10) || 2147483647;
-    chrome.storage.local.set({ zIndex }, () => {
-      broadcastToAllTabs({ action: 'updateSettings' });
-    });
-  });
-
-  refreshBtn.addEventListener('click', () => {
-    sendToActiveTab({ action: 'rescanVideos' }, () => {
-      setTimeout(queryActiveTabStatus, 150);
-    });
-  });
-
-  loadState();
 })();

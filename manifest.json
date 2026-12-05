@@ -1,12 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Video Overlay Player",
+  "name": "TopFrame",
   "version": "1.0.0",
   "description": "Overlay a custom video player on detected video players in web pages",
   "permissions": [
     "activeTab",
-    "storage",
-    "downloads"
+    "storage"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -28,14 +27,14 @@
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
-      "16": "icons/icon16.svg",
-      "48": "icons/icon48.svg",
-      "128": "icons/icon128.svg"
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
     }
   },
   "icons": {
-    "16": "icons/icon16.svg",
-    "48": "icons/icon48.svg",
-    "128": "icons/icon128.svg"
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   }
 }

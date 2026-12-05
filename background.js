@@ -6,6 +6,7 @@ const DEFAULT_SETTINGS = {
   hideNativeControls: true,
   autoHideControls: true,
   preload5Min: true,
+  ignoredDomains: [],
   openSubtitlesApiKey: '',
   zIndex: 2147483647
 };

@@ -8,6 +8,7 @@
     hideNativeControls: true,
     autoHideControls: true,
     preload5Min: true,
+    ignoredDomains: [],
     zIndex: 2147483647
   };
 
@@ -43,6 +44,32 @@
   let activeFullscreenVideo = null;
   let syncRafId = null;
   let scanTimer = null;
+
+  function normalizeHostname(hostname) {
+    return hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+  }
+
+  function isCurrentDomainIgnored() {
+    const ancestors = location.ancestorOrigins;
+    let hostname = location.hostname;
+    if (ancestors && ancestors.length) {
+      try {
+        hostname = new URL(ancestors[ancestors.length - 1]).hostname;
+      } catch (_) {
+        hostname = location.hostname;
+      }
+    }
+    hostname = normalizeHostname(hostname);
+
+    return hostname && Array.isArray(settings.ignoredDomains) &&
+      settings.ignoredDomains.some((domain) => {
+        const ignoredHostname = typeof domain === 'string'
+          ? normalizeHostname(domain)
+          : '';
+        return ignoredHostname &&
+          (hostname === ignoredHostname || hostname.endsWith(`.${ignoredHostname}`));
+      });
+  }
 
   function formatTime(seconds) {
     if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -1912,7 +1939,7 @@
     const videos = findAllVideos();
     reportFrameVideoCount(videos.length);
 
-    if (!settings.overlayEnabled) {
+    if (!settings.overlayEnabled || isCurrentDomainIgnored()) {
       removeAllOverlays();
       return videos.length;
     }
@@ -1941,6 +1968,8 @@
     scanTimer = setTimeout(() => {
       if (settings.overlayEnabled) {
         scanForVideos();
+      } else {
+        removeAllOverlays();
       }
     }, 250);
   }
@@ -1966,7 +1995,7 @@
     }
     if (!changed) return;
 
-    if (!settings.overlayEnabled) {
+    if (!settings.overlayEnabled || isCurrentDomainIgnored()) {
       removeAllOverlays();
     } else {
       overlays.forEach((inst) => applyNativeControlsPreference(inst.video));
@@ -2022,7 +2051,7 @@
   // Ensure any video that starts playing or loads metadata gets overlaid immediately
   ['play', 'playing', 'loadedmetadata', 'canplay'].forEach((evtName) => {
     document.addEventListener(evtName, (e) => {
-      if (!settings.overlayEnabled) return;
+      if (!settings.overlayEnabled || isCurrentDomainIgnored()) return;
       const target = e.target;
       if (target && target.tagName === 'VIDEO' && !dismissedVideos.has(target)) {
         if (isVideoEligible(target)) {

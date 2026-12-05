@@ -31,6 +31,7 @@ Click the extension icon in the toolbar to access settings:
 
 - **Enable Overlay**: Toggle on/off the custom player
 - **Auto-Enable**: Automatically enable on page load
+- **Ignore domain**: Disable the overlay on the current website; click again to restore it
 - **Overlay Position**: Choose where the overlay appears (top-left, top-right, bottom-left, bottom-right, center)
 - **Overlay Priority**: Set z-index to control layering order
 
@@ -53,10 +54,10 @@ video-overlay-extension/
 ├── styles.css            # Overlay styling
 ├── popup.html            # Settings popup UI
 ├── popup.js              # Popup logic
-└── icons/                # Extension icons (SVG format)
-    ├── icon16.svg
-    ├── icon48.svg
-    └── icon128.svg
+└── icons/                # Raster icons used by the browser action
+    ├── icon16.png
+    ├── icon48.png
+    └── icon128.png
 ```
 
 ## How It Works
