@@ -694,6 +694,67 @@ video.vop-fullscreen-video {
   transition: bottom 0.22s ease;
 }
 
+/* Subtitle style controls */
+.vop-cc-style-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.vop-cc-style-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.vop-color-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.vop-color-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+
+.vop-color-dot.active {
+  border-color: #818cf8;
+  transform: scale(1.12);
+}
+
+/* Toast notification */
+.vop-toast {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(15, 17, 26, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 500;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 20;
+  white-space: nowrap;
+}
+
+.vop-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
 /* Compact adjustments for smaller video elements */
 @media (max-width: 480px) {
   .vop-rew-btn,

@@ -26,7 +26,15 @@
     loop: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
     cc: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>',
-    zoom: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/><path d="M12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>'
+    zoom: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/><path d="M12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 20h14v-2H5v2zm7-18v10.17l3.59-3.58L17 10l-5 5-5-5 1.41-1.41L11 12.17V2h1z"/></svg>'
+  };
+
+  const DEFAULT_SUB_STYLE = {
+    fontSize: 18,
+    color: '#ffffff',
+    bg: 'rgba(0, 0, 0, 0.72)',
+    bottom: 72
   };
 
   let settings = { ...DEFAULT_SETTINGS };
@@ -474,6 +482,93 @@
     return domOpts;
   }
 
+  function scrapeSubtitleButtonsFromRoots(roots) {
+    const options = [];
+    const seen = new Set();
+    const langNames = /\b(off|none|disable|english|spanish|french|german|portuguese|italian|russian|arabic|hindi|japanese|korean|chinese|dutch|turkish|polish|vietnamese|thai|indonesian|swedish|norwegian|danish|finnish|greek|hebrew|czech|romanian|hungarian|ukrainian|malay|auto|cc|subtitles?)\b/i;
+
+    roots.forEach((root) => {
+      if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
+      root.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="option"], li').forEach((el) => {
+        if (el.closest('.vop-overlay')) return;
+        const txt = (el.getAttribute('data-lang') || el.getAttribute('data-subtitle') || el.textContent || '').trim().replace(/\s+/g, ' ');
+        if (!txt || txt.length > 42) return;
+        // Avoid matching quality labels or generic controls
+        if (/^(\d{3,4}p|4k|2k|hd|sd|\d+(\.\d+)?x)$/i.test(txt)) return;
+        if (langNames.test(txt) && !seen.has(txt.toLowerCase())) {
+          seen.add(txt.toLowerCase());
+          const isActive =
+            el.getAttribute('aria-checked') === 'true' ||
+            el.getAttribute('aria-selected') === 'true' ||
+            /active|selected|checked/i.test(el.className || '');
+          options.push({ type: 'dom', label: txt, element: el, isActive });
+        }
+      });
+    });
+    return options;
+  }
+
+  function findSubtitleTriggers(roots) {
+    const triggers = [];
+    roots.forEach((root) => {
+      if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
+      root.querySelectorAll('button, [role="button"]').forEach((btn) => {
+        if (btn.closest('.vop-overlay')) return;
+        const meta = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('data-plyr') || ''} ${typeof btn.className === 'string' ? btn.className : ''} ${btn.textContent || ''}`.toLowerCase();
+        if (/(subtitle|caption|\bcc\b|sub)/.test(meta)) {
+          triggers.push(btn);
+        }
+      });
+    });
+    return triggers;
+  }
+
+  async function discoverSiteSubtitlesAsync(video) {
+    const getSearchRoots = () => {
+      const roots = [];
+      const hidden = hiddenSiteControlsMap.get(video);
+      if (hidden) hidden.forEach((el) => roots.push(el));
+      if (video.parentElement) roots.push(video.parentElement);
+      Array.from(document.body.children).forEach((el) => {
+        if (!el.classList.contains('vop-overlay') && el !== video) {
+          roots.push(el);
+        }
+      });
+      return roots;
+    };
+
+    let domOpts = scrapeSubtitleButtonsFromRoots(getSearchRoots());
+    if (domOpts.length > 1) return domOpts;
+
+    const ccTriggers = findSubtitleTriggers(getSearchRoots());
+    for (const trigger of ccTriggers.slice(0, 3)) {
+      try {
+        trigger.click();
+        await new Promise((r) => setTimeout(r, 90));
+        domOpts = scrapeSubtitleButtonsFromRoots(getSearchRoots());
+        if (domOpts.length > 1) return domOpts;
+      } catch (_) {}
+    }
+
+    // Also try Settings -> Subtitles/Captions submenu
+    const settingsTriggers = findSettingsTriggers(getSearchRoots());
+    for (const trigger of settingsTriggers.slice(0, 2)) {
+      try {
+        trigger.click();
+        await new Promise((r) => setTimeout(r, 90));
+        const subMenuBtn = findSubtitleTriggers(getSearchRoots()).find((b) => b !== trigger);
+        if (subMenuBtn) {
+          subMenuBtn.click();
+          await new Promise((r) => setTimeout(r, 80));
+          domOpts = scrapeSubtitleButtonsFromRoots(getSearchRoots());
+          if (domOpts.length > 1) return domOpts;
+        }
+      } catch (_) {}
+    }
+
+    return domOpts;
+  }
+
   function createOverlayForVideo(video) {
     if (overlays.has(video)) return overlays.get(video);
 
@@ -490,6 +585,7 @@
           <span class="vop-buffer-pill" style="display:none;" title="5-minute lookahead buffer"></span>
         </div>
         <div class="vop-top-actions">
+          <button class="vop-icon-btn vop-download-btn" title="Download Video" type="button">${ICONS.download}</button>
           <button class="vop-icon-btn vop-loop-btn" title="Toggle Loop" type="button">${ICONS.loop}</button>
           <button class="vop-icon-btn vop-pip-btn" title="Picture-in-Picture" type="button">${ICONS.pip}</button>
           <button class="vop-icon-btn vop-close-btn" title="Hide Overlay for this Video" type="button">${ICONS.close}</button>
@@ -498,6 +594,7 @@
 
       <button class="vop-center-play" title="Play / Pause" type="button">${ICONS.play}</button>
       <div class="vop-pulse" aria-hidden="true"></div>
+      <div class="vop-toast" aria-live="polite"></div>
       <div class="vop-subtitle-display" aria-live="polite"></div>
 
       <div class="vop-bottom-bar">
@@ -569,6 +666,45 @@
                     </div>
                   </div>
                 </div>
+                <div class="vop-cc-section">
+                  <div class="vop-popover-title">Subtitle Style</div>
+                  <div class="vop-cc-style-grid">
+                    <div class="vop-cc-style-item">
+                      <span>Size</span>
+                      <select class="vop-select vop-sub-size">
+                        <option value="14">Small (14px)</option>
+                        <option value="18" selected>Medium (18px)</option>
+                        <option value="22">Large (22px)</option>
+                        <option value="28">XL (28px)</option>
+                      </select>
+                    </div>
+                    <div class="vop-cc-style-item">
+                      <span>Background</span>
+                      <select class="vop-select vop-sub-bg">
+                        <option value="rgba(0, 0, 0, 0.72)" selected>Dark Box</option>
+                        <option value="rgba(0, 0, 0, 0.35)">Translucent</option>
+                        <option value="transparent">None (Outline)</option>
+                      </select>
+                    </div>
+                    <div class="vop-cc-style-item">
+                      <span>Position</span>
+                      <select class="vop-select vop-sub-pos">
+                        <option value="44">Low</option>
+                        <option value="72" selected>Default</option>
+                        <option value="110">High</option>
+                      </select>
+                    </div>
+                    <div class="vop-cc-style-item">
+                      <span>Color</span>
+                      <div class="vop-color-dots">
+                        <button type="button" class="vop-color-dot active" data-color="#ffffff" style="background:#ffffff;" title="White"></button>
+                        <button type="button" class="vop-color-dot" data-color="#fde047" style="background:#fde047;" title="Yellow"></button>
+                        <button type="button" class="vop-color-dot" data-color="#67e8f9" style="background:#67e8f9;" title="Cyan"></button>
+                        <button type="button" class="vop-color-dot" data-color="#86efac" style="background:#86efac;" title="Green"></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -611,11 +747,13 @@
       title: root.querySelector('.vop-title'),
       badge: root.querySelector('.vop-badge'),
       bufferPill: root.querySelector('.vop-buffer-pill'),
+      downloadBtn: root.querySelector('.vop-download-btn'),
       loopBtn: root.querySelector('.vop-loop-btn'),
       pipBtn: root.querySelector('.vop-pip-btn'),
       closeBtn: root.querySelector('.vop-close-btn'),
       centerPlay: root.querySelector('.vop-center-play'),
       pulse: root.querySelector('.vop-pulse'),
+      toast: root.querySelector('.vop-toast'),
       subtitleDisplay: root.querySelector('.vop-subtitle-display'),
       progressWrap: root.querySelector('.vop-progress-wrap'),
       progressTooltip: root.querySelector('.vop-progress-tooltip'),
@@ -644,6 +782,10 @@
       subDelayMinus: root.querySelector('.vop-sub-delay-minus'),
       subDelayPlus: root.querySelector('.vop-sub-delay-plus'),
       subOffset: root.querySelector('.vop-sub-offset'),
+      subSize: root.querySelector('.vop-sub-size'),
+      subBg: root.querySelector('.vop-sub-bg'),
+      subPos: root.querySelector('.vop-sub-pos'),
+      subColorDots: root.querySelectorAll('.vop-color-dot'),
       zoomBtn: root.querySelector('.vop-zoom-btn'),
       zoomMenu: root.querySelector('.vop-zoom-menu'),
       zoomVal: root.querySelector('.vop-zoom-val'),
@@ -662,9 +804,50 @@
     let currentZoom = 1;
     let currentFit = 'contain';
     const origTransform = video.style.transform;
+    const origTransformOrigin = video.style.transformOrigin;
+    const origClipPath = video.style.clipPath;
     const origObjectFit = video.style.objectFit;
     let customCues = [];
+    let activeNativeTrack = null;
     let subOffsetSeconds = 0;
+    let selectedQualityLabel = '';
+    let toastTimer = null;
+    let subStyle = { ...DEFAULT_SUB_STYLE };
+
+    function showToast(msg) {
+      els.toast.textContent = msg;
+      els.toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        els.toast.classList.remove('show');
+      }, 2800);
+    }
+
+    function applySubtitleStyle(next) {
+      subStyle = { ...subStyle, ...next };
+      els.subtitleDisplay.style.fontSize = `${subStyle.fontSize}px`;
+      els.subtitleDisplay.style.color = subStyle.color;
+      els.subtitleDisplay.style.background = subStyle.bg;
+      els.subtitleDisplay.style.bottom = `${subStyle.bottom}px`;
+      els.subtitleDisplay.style.textShadow = subStyle.bg === 'transparent'
+        ? '0 2px 4px #000, 0 0 8px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000'
+        : '0 1px 4px rgba(0, 0, 0, 0.9)';
+
+      els.subSize.value = String(subStyle.fontSize);
+      els.subBg.value = subStyle.bg;
+      els.subPos.value = String(subStyle.bottom);
+      els.subColorDots.forEach((dot) => {
+        dot.classList.toggle('active', dot.dataset.color === subStyle.color);
+      });
+    }
+
+    chrome.storage.local.get(['subtitleStyle'], (res) => {
+      if (res && res.subtitleStyle) {
+        applySubtitleStyle(res.subtitleStyle);
+      } else {
+        applySubtitleStyle(DEFAULT_SUB_STYLE);
+      }
+    });
 
     function closeAllPopovers(except) {
       [els.speedMenu, els.ccMenu, els.zoomMenu, els.qualityMenu].forEach((m) => {
@@ -675,7 +858,14 @@
     function applyZoom(zoom, fit) {
       currentZoom = Math.min(3, Math.max(0.5, Math.round(zoom * 100) / 100));
       currentFit = fit || currentFit;
+      video.style.transformOrigin = 'center center';
       video.style.transform = currentZoom === 1 ? origTransform : `scale(${currentZoom})`;
+      if (currentZoom > 1) {
+        const insetPct = ((currentZoom - 1) / (2 * currentZoom)) * 100;
+        video.style.clipPath = `inset(${insetPct.toFixed(4)}%)`;
+      } else {
+        video.style.clipPath = origClipPath;
+      }
       video.style.objectFit = currentFit === 'cover' ? 'cover' : (origObjectFit || 'contain');
       const label = currentFit === 'cover' && currentZoom === 1 ? 'Fill' : `${Math.round(currentZoom * 100)}%`;
       els.zoomBtn.textContent = label;
@@ -685,50 +875,101 @@
         const ifit = item.dataset.fit;
         item.classList.toggle('active', iz === currentZoom && ifit === currentFit);
       });
+      syncPosition();
     }
 
-    function renderNativeTracks() {
+    async function renderNativeTracks() {
+      // Ensure any <track> elements are registered on video.textTracks
+      const trackEls = Array.from(video.querySelectorAll('track'));
       const tracks = Array.from(video.textTracks || []);
-      if (tracks.length === 0) {
-        els.nativeTracks.innerHTML = '<div class="vop-cc-status">No native subtitle tracks found</div>';
+
+      els.nativeTracks.innerHTML = '<div class="vop-cc-status">Checking tracks...</div>';
+      const siteSubOpts = tracks.length === 0 ? await discoverSiteSubtitlesAsync(video) : [];
+
+      if (tracks.length === 0 && siteSubOpts.length === 0) {
+        els.nativeTracks.innerHTML = '<div class="vop-cc-status">No native or site subtitles found</div>';
         return;
       }
-      const anyShowing = tracks.some((t) => t.mode === 'showing');
+
       els.nativeTracks.innerHTML = '';
 
-      const offBtn = document.createElement('button');
-      offBtn.type = 'button';
-      offBtn.className = `vop-menu-item${!anyShowing && customCues.length === 0 ? ' active' : ''}`;
-      offBtn.textContent = 'Off';
-      offBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        tracks.forEach((t) => { t.mode = 'disabled'; });
-        customCues = [];
-        renderSubtitleCue();
-        renderNativeTracks();
-      });
-      els.nativeTracks.appendChild(offBtn);
-
-      tracks.forEach((track, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `vop-menu-item${track.mode === 'showing' ? ' active' : ''}`;
-        btn.textContent = track.label || track.language || `Track ${idx + 1}`;
-        btn.addEventListener('click', (e) => {
+      if (tracks.length > 0) {
+        const anyActive = Boolean(activeNativeTrack) || tracks.some((t) => t.mode === 'showing');
+        const offBtn = document.createElement('button');
+        offBtn.type = 'button';
+        offBtn.className = `vop-menu-item${!anyActive && customCues.length === 0 ? ' active' : ''}`;
+        offBtn.textContent = 'Off';
+        offBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          tracks.forEach((t) => { t.mode = 'disabled'; });
+          activeNativeTrack = null;
           customCues = [];
-          tracks.forEach((t, i) => {
-            t.mode = i === idx ? 'showing' : 'disabled';
-          });
+          els.ccBtn.classList.remove('active');
           renderSubtitleCue();
           renderNativeTracks();
         });
-        els.nativeTracks.appendChild(btn);
-      });
+        els.nativeTracks.appendChild(offBtn);
+
+        tracks.forEach((track, idx) => {
+          const trackEl = trackEls[idx];
+          const label =
+            track.label ||
+            (trackEl && (trackEl.label || trackEl.srclang)) ||
+            track.language ||
+            `Track ${idx + 1}`;
+          const isSelected = activeNativeTrack === track || track.mode === 'showing';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `vop-menu-item${isSelected ? ' active' : ''}`;
+          btn.textContent = track.language && !label.toLowerCase().includes(track.language.toLowerCase())
+            ? `${label} (${track.language.toUpperCase()})`
+            : label;
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            customCues = [];
+            activeNativeTrack = track;
+            tracks.forEach((t, i) => {
+              if (i === idx) {
+                // Use 'hidden' if cues are accessible so our custom renderer handles sync/offset, else 'showing'
+                t.mode = 'hidden';
+                const hasReadableCues = t.cues && t.cues.length > 0;
+                if (!hasReadableCues) {
+                  t.mode = 'showing';
+                }
+              } else {
+                t.mode = 'disabled';
+              }
+            });
+            els.ccBtn.classList.add('active');
+            renderSubtitleCue();
+            renderNativeTracks();
+          });
+          els.nativeTracks.appendChild(btn);
+        });
+      }
+
+      if (siteSubOpts.length > 0) {
+        siteSubOpts.forEach((opt) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `vop-menu-item${opt.isActive ? ' active' : ''}`;
+          btn.textContent = opt.label;
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            customCues = [];
+            activeNativeTrack = null;
+            if (opt.element) opt.element.click();
+            els.ccBtn.classList.toggle('active', !/^(off|none|disable)/i.test(opt.label));
+            renderSubtitleCue();
+            els.ccMenu.classList.remove('open');
+          });
+          els.nativeTracks.appendChild(btn);
+        });
+      }
     }
 
     async function renderQualityMenu() {
-      const resLabel = getResolutionLabel(video) || 'Auto';
+      const resLabel = selectedQualityLabel || getResolutionLabel(video) || 'Auto';
       els.qualityBtn.textContent = resLabel;
       els.qualityMenu.innerHTML = '<div class="vop-popover-title">Quality</div><div class="vop-cc-status" style="padding:4px 6px;">Detecting qualities...</div>';
 
@@ -744,10 +985,16 @@
         return;
       }
 
+      const hasExplicitActive = opts.some((o) => o.isActive || (selectedQualityLabel && o.label.toLowerCase() === selectedQualityLabel.toLowerCase()));
+
       opts.forEach((opt) => {
+        const isSelected = selectedQualityLabel
+          ? opt.label.toLowerCase() === selectedQualityLabel.toLowerCase()
+          : (opt.isActive || (!hasExplicitActive && opt.label.toLowerCase() === resLabel.toLowerCase()));
+
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `vop-menu-item${opt.isActive ? ' active' : ''}`;
+        btn.className = `vop-menu-item${isSelected ? ' active' : ''}`;
         btn.textContent = opt.label;
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -760,7 +1007,10 @@
           } else if (opt.type === 'dom' && opt.element) {
             opt.element.click();
           }
+          selectedQualityLabel = opt.label;
           els.qualityBtn.textContent = opt.label;
+          els.qualityMenu.querySelectorAll('.vop-menu-item').forEach((m) => m.classList.remove('active'));
+          btn.classList.add('active');
           els.qualityMenu.classList.remove('open');
         });
         els.qualityMenu.appendChild(btn);
@@ -768,19 +1018,35 @@
     }
 
     function renderSubtitleCue() {
-      if (customCues.length === 0) {
-        els.subtitleDisplay.style.display = 'none';
-        els.subtitleDisplay.textContent = '';
+      const t = (video.currentTime || 0) - subOffsetSeconds;
+
+      // 1. Custom cues (OpenSubtitles or local .srt/.vtt)
+      if (customCues.length > 0) {
+        const active = customCues.filter((c) => t >= c.start && t <= c.end);
+        if (active.length > 0) {
+          els.subtitleDisplay.textContent = active.map((c) => c.text).join('\n');
+          els.subtitleDisplay.style.display = 'block';
+        } else {
+          els.subtitleDisplay.style.display = 'none';
+        }
         return;
       }
-      const t = (video.currentTime || 0) - subOffsetSeconds;
-      const active = customCues.filter((c) => t >= c.start && t <= c.end);
-      if (active.length > 0) {
-        els.subtitleDisplay.textContent = active.map((c) => c.text).join('\n');
-        els.subtitleDisplay.style.display = 'block';
-      } else {
-        els.subtitleDisplay.style.display = 'none';
+
+      // 2. Native textTrack cues when mode === 'hidden' and cues are readable
+      if (activeNativeTrack && activeNativeTrack.mode === 'hidden' && activeNativeTrack.cues) {
+        const cues = Array.from(activeNativeTrack.cues);
+        const active = cues.filter((c) => t >= c.startTime && t <= c.endTime);
+        if (active.length > 0) {
+          els.subtitleDisplay.textContent = active.map((c) => (c.text || '').replace(/<[^>]+>/g, '')).join('\n');
+          els.subtitleDisplay.style.display = 'block';
+        } else {
+          els.subtitleDisplay.style.display = 'none';
+        }
+        return;
       }
+
+      els.subtitleDisplay.style.display = 'none';
+      els.subtitleDisplay.textContent = '';
     }
 
     function showControls() {
@@ -882,14 +1148,23 @@
         return;
       }
 
-      const rect = video.getBoundingClientRect();
+      const rawRect = video.getBoundingClientRect();
+      // Recover unscaled player slot box when video is zoomed via transform: scale(currentZoom)
+      const scale = currentZoom || 1;
+      const width = rawRect.width / scale;
+      const height = rawRect.height / scale;
+      const left = rawRect.left + (rawRect.width - width) / 2;
+      const top = rawRect.top + (rawRect.height - height) / 2;
+      const right = left + width;
+      const bottom = top + height;
+
       const offscreen =
-        rect.width < 40 ||
-        rect.height < 40 ||
-        rect.bottom <= 0 ||
-        rect.top >= window.innerHeight ||
-        rect.right <= 0 ||
-        rect.left >= window.innerWidth;
+        width < 40 ||
+        height < 40 ||
+        bottom <= 0 ||
+        top >= window.innerHeight ||
+        right <= 0 ||
+        left >= window.innerWidth;
 
       if (offscreen) {
         root.style.display = 'none';
@@ -897,10 +1172,10 @@
       }
 
       root.style.display = 'flex';
-      root.style.top = `${rect.top}px`;
-      root.style.left = `${rect.left}px`;
-      root.style.width = `${rect.width}px`;
-      root.style.height = `${rect.height}px`;
+      root.style.top = `${top}px`;
+      root.style.left = `${left}px`;
+      root.style.width = `${width}px`;
+      root.style.height = `${height}px`;
       root.style.zIndex = String(settings.zIndex || 2147483647);
 
       const borderRadius = style.borderRadius;
@@ -1183,6 +1458,60 @@
       renderSubtitleCue();
     });
 
+    // Subtitle style controls
+    function saveSubStyle(patch) {
+      applySubtitleStyle(patch);
+      chrome.storage.local.set({ subtitleStyle: subStyle });
+    }
+
+    els.subSize.addEventListener('change', (e) => {
+      e.stopPropagation();
+      saveSubStyle({ fontSize: parseInt(els.subSize.value, 10) || 18 });
+    });
+
+    els.subBg.addEventListener('change', (e) => {
+      e.stopPropagation();
+      saveSubStyle({ bg: els.subBg.value });
+    });
+
+    els.subPos.addEventListener('change', (e) => {
+      e.stopPropagation();
+      saveSubStyle({ bottom: parseInt(els.subPos.value, 10) || 72 });
+    });
+
+    els.subColorDots.forEach((dot) => {
+      dot.addEventListener('click', (e) => {
+        e.stopPropagation();
+        saveSubStyle({ color: dot.dataset.color });
+      });
+    });
+
+    // Download video button
+    els.downloadBtn.addEventListener('click', () => {
+      const src = video.currentSrc || video.src;
+      if (!src) {
+        showToast('No video source URL found.');
+        return;
+      }
+      if (src.startsWith('blob:') || src.startsWith('data:')) {
+        showToast('MSE/HLS stream (blob:) cannot be downloaded directly.');
+        return;
+      }
+      const rawTitle = (getVideoTitle(video) || 'video').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
+      const extMatch = src.split('?')[0].match(/\.(mp4|webm|m4v|mov|mkv)$/i);
+      const ext = extMatch ? extMatch[1] : 'mp4';
+      const filename = `${rawTitle || 'video'}.${ext}`;
+
+      showToast('Starting download...');
+      chrome.runtime.sendMessage({ action: 'downloadVideo', url: src, filename }, (res) => {
+        if (chrome.runtime.lastError || !res || res.error) {
+          showToast((res && res.error) || 'Download failed.');
+        } else {
+          showToast(`Downloading ${filename}`);
+        }
+      });
+    });
+
     els.speedMenu.querySelectorAll('.vop-speed-option').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1330,6 +1659,18 @@
     });
     attrObserver.observe(video, { attributes: true, attributeFilter: ['controls'] });
 
+    const onTrackListChange = () => {
+      if (els.ccMenu.classList.contains('open')) {
+        renderNativeTracks();
+      }
+      renderSubtitleCue();
+    };
+    if (video.textTracks && video.textTracks.addEventListener) {
+      video.textTracks.addEventListener('addtrack', onTrackListChange);
+      video.textTracks.addEventListener('removetrack', onTrackListChange);
+      video.textTracks.addEventListener('change', onTrackListChange);
+    }
+
     const resizeObserver = new ResizeObserver(() => syncPosition());
     resizeObserver.observe(video);
 
@@ -1347,14 +1688,22 @@
       syncPosition,
       destroy() {
         clearTimeout(hideTimer);
+        clearTimeout(toastTimer);
         prefetcher.destroy();
         attrObserver.disconnect();
         resizeObserver.disconnect();
+        if (video.textTracks && video.textTracks.removeEventListener) {
+          video.textTracks.removeEventListener('addtrack', onTrackListChange);
+          video.textTracks.removeEventListener('removetrack', onTrackListChange);
+          video.textTracks.removeEventListener('change', onTrackListChange);
+        }
         video.removeEventListener('seeked', onSeeked);
         events.forEach((evt) => {
           video.removeEventListener(evt, evt === 'play' ? onPlayEvent : onVideoEvent);
         });
         video.style.transform = origTransform;
+        video.style.transformOrigin = origTransformOrigin;
+        video.style.clipPath = origClipPath;
         video.style.objectFit = origObjectFit;
         restoreNativeControls(video);
         root.remove();

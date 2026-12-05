@@ -86,6 +86,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.action === 'downloadVideo') {
+    const { url, filename } = message;
+    if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+      sendResponse({ error: 'UNSUPPORTED_URL' });
+      return false;
+    }
+    const safeName = (filename || 'video.mp4').replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
+    chrome.downloads.download({ url, filename: safeName, saveAs: true }, (downloadId) => {
+      if (chrome.runtime.lastError) {
+        sendResponse({ error: chrome.runtime.lastError.message });
+      } else {
+        sendResponse({ success: true, downloadId });
+      }
+    });
+    return true;
+  }
+
   if (message.action === 'openSubtitlesSearch') {
     (async () => {
       try {
