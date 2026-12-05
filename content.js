@@ -141,13 +141,15 @@
     let curr = video.parentElement;
     let depth = 0;
 
-    while (curr && depth < 6) {
-      const isRoot = curr === document.body || curr === document.documentElement;
-      if (isRoot && !inIframe) break;
+    // Walk up all ancestor containers (up to 16 levels) to catch deeply nested React/player wrappers
+    while (curr && depth < 16) {
       containers.push(curr);
-      if (isRoot) break;
+      if (curr === document.body || curr === document.documentElement) break;
       curr = curr.parentElement;
       depth++;
+    }
+    if (document.body && !containers.includes(document.body)) {
+      containers.push(document.body);
     }
 
     containers.forEach((container) => {
@@ -165,15 +167,22 @@
         }
 
         const r = child.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+
         const overlaps =
-          r.width > 0 &&
-          r.height > 0 &&
           r.right > videoRect.left + 2 &&
           r.left < videoRect.right - 2 &&
           r.bottom > videoRect.top + 2 &&
           r.top < videoRect.bottom - 2;
 
         if (!overlaps) return;
+
+        // Check if this element is geometrically contained within the video player box
+        const containedInVideo =
+          r.left >= videoRect.left - 16 &&
+          r.right <= videoRect.right + 16 &&
+          r.top >= videoRect.top - 16 &&
+          r.bottom <= videoRect.bottom + 16;
 
         const cs = window.getComputedStyle(child);
         const isPositioned = cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky';
@@ -182,8 +191,7 @@
           child.querySelector('button, input, [role="button"], [role="slider"], svg')
         );
 
-        // Hide if it's an overlaid element with controls, or inside an iframe player with controls
-        if (hasInteractiveControls && (isPositioned || inIframe)) {
+        if (hasInteractiveControls && (containedInVideo || (inIframe && isPositioned))) {
           child.classList.add('vop-hidden-site-control');
           hiddenSet.add(child);
         }
@@ -234,14 +242,70 @@
   }
 
   function createBufferPrefetcher(video) {
-    const CHUNK_BYTES = 1572864; // 1.5 MB per range chunk
+    const CHUNK_BYTES = 2097152; // 2 MB per range chunk
     let abortCtrl = null;
     let timerId = null;
+    let stallTimerId = null;
     let totalBytes = 0;
     let probedSrc = '';
     let rangeSupported = true;
     let nextByte = 0;
     let destroyed = false;
+    let statusNote = '';
+    let statusNoteTimer = null;
+
+    function setNote(note, ms = 2500) {
+      statusNote = note;
+      clearTimeout(statusNoteTimer);
+      if (note) {
+        statusNoteTimer = setTimeout(() => { statusNote = ''; }, ms);
+      }
+    }
+
+    function tryJumpBufferedGap() {
+      if (video.paused || !video.buffered || video.buffered.length === 0) return false;
+      const t = video.currentTime || 0;
+      for (let i = 0; i < video.buffered.length; i++) {
+        const start = video.buffered.start(i);
+        const end = video.buffered.end(i);
+        // If there's a buffered range starting just ahead (0.05s to 4.0s gap), jump across the gap
+        if (start > t + 0.05 && start <= t + 4.0 && end > start + 0.3) {
+          video.currentTime = start + 0.05;
+          safeTogglePlay(video);
+          setNote('⚡ Gap Fixed');
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function onWaitingOrStalled() {
+      if (destroyed || video.paused) return;
+      clearTimeout(stallTimerId);
+      setNote('⚡ Buffering...', 4000);
+      stallTimerId = setTimeout(() => {
+        if (destroyed || video.paused) return;
+        if (!tryJumpBufferedGap()) {
+          const ahead = getBufferedAheadSeconds(video);
+          if (ahead >= 1.2) {
+            safeTogglePlay(video);
+            setNote('⚡ Resumed');
+          }
+        }
+      }, 1200);
+    }
+
+    function onPlayingRecovered() {
+      clearTimeout(stallTimerId);
+      if (statusNote === '⚡ Buffering...') {
+        statusNote = '';
+      }
+    }
+
+    video.addEventListener('waiting', onWaitingOrStalled);
+    video.addEventListener('stalled', onWaitingOrStalled);
+    video.addEventListener('playing', onPlayingRecovered);
+    video.addEventListener('canplay', onPlayingRecovered);
 
     async function probeTotalBytes(src) {
       if (probedSrc === src && totalBytes > 0) return totalBytes;
@@ -269,6 +333,14 @@
         rangeSupported = false;
       }
       return 0;
+    }
+
+    async function fetchChunk(src, start, end) {
+      await fetch(src, {
+        method: 'GET',
+        headers: { Range: `bytes=${start}-${end}` },
+        signal: abortCtrl.signal
+      });
     }
 
     async function step() {
@@ -306,27 +378,31 @@
 
       if (nextByte >= targetByte) return;
 
-      const endByte = Math.min(targetByte, nextByte + CHUNK_BYTES - 1);
+      // Fast-start burst (2 parallel chunks) when < 60s buffered, steady 1 chunk after
+      const parallelCount = bufferedAhead < 60 ? 2 : 1;
+      const tasks = [];
+      for (let i = 0; i < parallelCount && nextByte < targetByte; i++) {
+        const start = nextByte;
+        const end = Math.min(targetByte, start + CHUNK_BYTES - 1);
+        nextByte = end + 1;
+        tasks.push(fetchChunk(src, start, end));
+      }
+
       try {
-        await fetch(src, {
-          method: 'GET',
-          headers: { Range: `bytes=${nextByte}-${endByte}` },
-          signal: abortCtrl.signal
-        });
-        nextByte = endByte + 1;
+        await Promise.all(tasks);
       } catch (_) {
         return;
       }
 
       if (!destroyed && nextByte < targetByte) {
-        timerId = setTimeout(step, 250);
+        timerId = setTimeout(step, 150);
       }
     }
 
     function schedule() {
       clearTimeout(timerId);
       if (!destroyed && settings.overlayEnabled && settings.preload5Min) {
-        timerId = setTimeout(step, 400);
+        timerId = setTimeout(step, 250);
       }
     }
 
@@ -336,12 +412,23 @@
       schedule();
     }
 
+    function getStatusNote() {
+      return statusNote;
+    }
+
     return {
       schedule,
       resetForSeek,
+      getStatusNote,
       destroy() {
         destroyed = true;
         clearTimeout(timerId);
+        clearTimeout(stallTimerId);
+        clearTimeout(statusNoteTimer);
+        video.removeEventListener('waiting', onWaitingOrStalled);
+        video.removeEventListener('stalled', onWaitingOrStalled);
+        video.removeEventListener('playing', onPlayingRecovered);
+        video.removeEventListener('canplay', onPlayingRecovered);
         if (abortCtrl) abortCtrl.abort();
       }
     };
@@ -1114,10 +1201,15 @@
 
       if (settings.preload5Min && Number.isFinite(duration) && duration > 0) {
         const ahead = Math.min(PRELOAD_AHEAD_SECONDS, getBufferedAheadSeconds(video));
+        const note = typeof prefetcher !== 'undefined' && prefetcher.getStatusNote ? prefetcher.getStatusNote() : '';
         els.bufferPill.style.display = 'inline-flex';
-        els.bufferPill.textContent = ahead >= PRELOAD_AHEAD_SECONDS - 2
-          ? '⚡ 5m+ Buffered'
-          : `⚡ +${formatTime(ahead)} / 5:00`;
+        if (note) {
+          els.bufferPill.textContent = note;
+        } else {
+          els.bufferPill.textContent = ahead >= PRELOAD_AHEAD_SECONDS - 2
+            ? '⚡ 5m+ Buffered'
+            : `⚡ +${formatTime(ahead)} / 5:00`;
+        }
       } else {
         els.bufferPill.style.display = 'none';
       }
@@ -1644,7 +1736,7 @@
       syncUI();
       prefetcher.resetForSeek();
     };
-    const events = ['play', 'pause', 'ended', 'timeupdate', 'progress', 'volumechange', 'ratechange', 'loadedmetadata', 'durationchange'];
+    const events = ['play', 'pause', 'ended', 'timeupdate', 'progress', 'volumechange', 'ratechange', 'loadedmetadata', 'durationchange', 'waiting', 'stalled'];
     events.forEach((evt) => {
       video.addEventListener(evt, evt === 'play' ? onPlayEvent : onVideoEvent);
     });
