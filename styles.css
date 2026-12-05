@@ -1,0 +1,112 @@
+/* Video Overlay Player Styles */
+
+#video-overlay-player {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+}
+
+#video-overlay-player .overlay-content {
+  width: 100%;
+  max-width: 450px;
+}
+
+/* Header */
+#video-overlay-player h3 {
+  font-size: 18px;
+  margin: 0;
+  line-height: 1.4;
+}
+
+/* Info section */
+#video-overlay-player .info-section p {
+  margin: 0;
+  opacity: 0.95;
+}
+
+/* Controls */
+#video-overlay-player .controls-section button,
+#video-overlay-player .controls-section select {
+  min-width: 45px;
+  height: 45px;
+  font-weight: 600;
+}
+
+#video-overlay-player .controls-section button:hover,
+#video-overlay-player .controls-section select:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+/* Settings */
+#video-overlay-player .settings-section button,
+#video-overlay-player .settings-section select {
+  min-width: 35px;
+  height: 38px;
+  font-size: 14px;
+}
+
+/* Close button */
+#video-overlay-player #close-button {
+  position: absolute;
+  top: -40px;
+  right: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  font-size: 20px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 600px) {
+  #video-overlay-player .overlay-content {
+    max-width: 100%;
+    padding: 15px;
+  }
+  
+  #video-overlay-player h3 {
+    font-size: 16px;
+  }
+}
+
+/* Animation for overlay appearance */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+#video-overlay-player .overlay-content {
+  animation: fadeIn 0.3s ease-out;
+}
+
+/* Glass morphism effect */
+#video-overlay-player::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255,255,255,0.1) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+/* Dark mode adjustments */
+@media (prefers-color-scheme: dark) {
+  #video-overlay-player .overlay-content {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  }
+}
+
+/* Light mode adjustments */
+@media (prefers-color-scheme: light) {
+  #video-overlay-player .overlay-content {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  }
+}
+
+/* Hide overlay when hidden */
+#video-overlay-player[style*="display: none"] {
+  display: none !important;
+}

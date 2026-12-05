@@ -1,0 +1,129 @@
+# Video Overlay Player - Chrome Extension
+
+A Chrome extension that overlays a custom video player on detected video players in web pages.
+
+## Features
+
+- ✅ Automatically detects video players on any webpage
+- 🎬 Custom overlay player with modern UI
+- ⚙️ Configurable settings (position, z-index, auto-enable)
+- 🎨 Beautiful gradient design with glass morphism effects
+- 📱 Responsive and mobile-friendly
+- 🔌 Full control via popup menu
+
+## Installation
+
+1. Open Chrome and navigate to `chrome://extensions/`
+2. Enable "Developer mode" (toggle in top-right corner)
+3. Click "Load unpacked"
+4. Select the `video-overlay-extension` folder
+5. The extension is now installed!
+
+## Usage
+
+### Basic Use
+- Visit any webpage with a video player
+- The custom overlay will automatically appear when enabled
+- Click the toggle button (👁️) to show/hide the overlay
+
+### Popup Settings
+Click the extension icon in the toolbar to access settings:
+
+- **Enable Overlay**: Toggle on/off the custom player
+- **Auto-Enable**: Automatically enable on page load
+- **Overlay Position**: Choose where the overlay appears (top-left, top-right, bottom-left, bottom-right, center)
+- **Overlay Priority**: Set z-index to control layering order
+
+### Overlay Controls
+Once enabled, the overlay provides:
+
+- **Play/Pause**: Control video playback
+- **Speed Selector**: Adjust playback speed (0.5x - 2x)
+- **Fullscreen**: Toggle fullscreen mode
+- **Theme Toggle**: Switch between dark/light themes
+- **Quality Selector**: Choose video quality (Auto, 1080p, 720p, etc.)
+
+## File Structure
+
+```
+video-overlay-extension/
+├── manifest.json          # Extension configuration
+├── background.js          # Background service worker
+├── content.js            # Content script for video detection & overlay injection
+├── styles.css            # Overlay styling
+├── popup.html            # Settings popup UI
+├── popup.js              # Popup logic
+└── icons/                # Extension icons (SVG format)
+    ├── icon16.svg
+    ├── icon48.svg
+    └── icon128.svg
+```
+
+## How It Works
+
+1. **Content Script** (`content.js`):
+   - Scans the page for video elements using multiple selectors
+   - Injects a custom overlay player when enabled
+   - Handles user interactions with overlay controls
+   - Monitors DOM changes for new videos
+
+2. **Background Script** (`background.js`):
+   - Manages extension lifecycle
+   - Stores overlay state in Chrome storage
+   - Communicates between popup and content scripts
+
+3. **Popup** (`popup.html/js`):
+   - Provides settings interface
+   - Allows users to configure overlay behavior
+   - Sends commands to content scripts via messaging API
+
+## Customization
+
+### Modifying Video Selectors
+Edit `content.js` and update the `CONFIG.videoSelectors` array:
+
+```javascript
+const CONFIG = {
+  videoSelectors: [
+    'video',                    // Standard HTML5 video
+    '.video-player',            # Custom class selector
+    '[data-video]',             # Data attribute selector
+    'iframe[src*="youtube"]',   # YouTube iframes
+    'iframe[src*="vimeo"]'      # Vimeo iframes
+  ]
+};
+```
+
+### Styling the Overlay
+Edit `styles.css` to customize:
+- Colors and gradients
+- Font sizes and styles
+- Animations
+- Responsive breakpoints
+
+## Troubleshooting
+
+**Overlay not appearing?**
+1. Check that "Enable Overlay" is checked in popup settings
+2. Refresh the page after enabling
+3. Ensure no other extensions are blocking the overlay
+
+**Controls not working?**
+1. Try toggling the overlay off and on again
+2. Clear Chrome storage: `chrome://settings/content/privacy` → Site Settings → Storage → Clear data
+3. Reload the page
+
+## Browser Compatibility
+
+- ✅ Chrome 88+
+- ✅ Edge 88+ (Chromium-based)
+- ❌ Firefox (requires different manifest format)
+- ❌ Safari (requires WebExtension API support)
+
+## License
+
+MIT License - Feel free to modify and distribute!
+
+---
+
+Made with ❤️ for better video watching experiences
