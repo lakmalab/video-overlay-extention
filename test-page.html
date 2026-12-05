@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test Video Overlay Player</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    
+    .test-section {
+      background: white;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    
+    h1 { color: #333; }
+    h2 { color: #667eea; }
+    
+    .instructions {
+      background: #e8f4fd;
+      border-left: 4px solid #667eea;
+      padding: 15px;
+      margin: 10px 0;
+      border-radius: 5px;
+    }
+    
+    .step {
+      margin: 10px 0;
+      padding-left: 20px;
+    }
+    
+    .step::before {
+      content: "✓";
+      color: #4ade80;
+      font-weight: bold;
+    }
+    
+    button {
+      background: #667eea;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      margin: 5px;
+    }
+    
+    button:hover {
+      background: #764ba2;
+    }
+    
+    .video-container {
+      position: relative;
+      width: 800px;
+      height: 450px;
+      margin: 20px auto;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+    }
+    
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  </style>
+</head>
+<body>
+  <h1>🎬 Video Overlay Player - Test Page</h1>
+  
+  <div class="instructions">
+    <strong>Instructions:</strong><br>
+    <ol class="step">
+      <li>Open Chrome extension popup and check "Enable Overlay"</li>
+      <li>This page has a test video player below</li>
+      <li>The custom overlay should automatically appear!</li>
+    </ol>
+  </div>
+
+  <!-- Test Video Player -->
+  <div class="test-section">
+    <h2>Test HTML5 Video Player</h2>
+    <p>This is a standard HTML5 video element. The overlay should detect it and show the custom player!</p>
+    
+    <video 
+      id="test-video"
+      controls 
+      width="800" 
+      height="450"
+      poster="https://images.unsplash.com/photo-1492691527719-9d1e07e434ee?w=800&h=450&fit=crop">
+      
+      <!-- Sample video from a free source -->
+      <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4" type="video/mp4">
+      Your browser does not support the video tag.
+    </video>
+
+    <div style="margin-top: 15px;">
+      <button onclick="toggleVideo()">Toggle Play/Pause</button>
+      <button onclick="changeSpeed()">Change Speed</button>
+    </div>
+    
+    <p><strong>Current playback rate:</strong> <span id="playback-rate">1x</span></p>
+  </div>
+
+  <!-- Test with different video -->
+  <div class="test-section">
+    <h2>Another Video Example</h2>
+    <video controls width="800" height="450">
+      <source src="https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4" type="video/mp4">
+    </video>
+  </div>
+
+  <!-- Test with YouTube iframe -->
+  <div class="test-section">
+    <h2>YouTube Video (iframe)</h2>
+    <p>This tests detection of YouTube iframes:</p>
+    <iframe 
+      width="800" 
+      height="450" 
+      src="https://www.youtube.com/embed/ScMzIvxBSi4?autoplay=1&mute=1" 
+      title="YouTube video player"
+      frameborder="0"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+      allowfullscreen>
+    </iframe>
+  </div>
+
+  <script>
+    // Test video controls
+    const testVideo = document.getElementById('test-video');
+    
+    function toggleVideo() {
+      if (testVideo.paused) {
+        testVideo.play();
+      } else {
+        testVideo.pause();
+      }
+    }
+    
+    function changeSpeed() {
+      const speeds = [0.5, 1, 1.25, 1.5, 2];
+      let currentIndex = speeds.indexOf(testVideo.playbackRate);
+      currentIndex = (currentIndex + 1) % speeds.length;
+      testVideo.playbackRate = speeds[currentIndex];
+      document.getElementById('playback-rate').textContent = speeds[currentIndex] + 'x';
+    }
+    
+    // Update playback rate display
+    testVideo.addEventListener('ratechange', () => {
+      document.getElementById('playback-rate').textContent = testVideo.playbackRate + 'x';
+    });
+
+    console.log('🎬 Test page loaded - check extension popup for overlay status');
+  </script>
+</body>
+</html>

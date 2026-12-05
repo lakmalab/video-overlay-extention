@@ -1,41 +1,169 @@
-// Background script - handles extension lifecycle and provides API
+// Background service worker - handles extension lifecycle, defaults, and per-tab frame video counts
+
+const DEFAULT_SETTINGS = {
+  overlayEnabled: true,
+  autoEnable: true,
+  hideNativeControls: true,
+  autoHideControls: true,
+  preload5Min: true,
+  openSubtitlesApiKey: '',
+  zIndex: 2147483647
+};
+
+// Map<tabId, Map<frameId, number>>
+const tabFrameCounts = new Map();
+
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('Video Overlay Player installed');
-});
-
-// Listen for messages from content scripts
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.action === 'toggleOverlay') {
-    // Toggle overlay state in storage
-    chrome.storage.local.set({ overlayEnabled: !message.currentState }, () => {
-      console.log('Overlay toggled:', message.newState);
-      sendResponse({ success: true, newState: message.newState });
-    });
-  } else if (message.action === 'getOverlayState') {
-    chrome.storage.local.get(['overlayEnabled'], (result) => {
-      sendResponse({ overlayEnabled: result.overlayEnabled ?? false });
-    });
-  } else if (message.action === 'removeOverlay') {
-    // Remove the overlay element from DOM
-    const overlay = document.getElementById('video-overlay-player');
-    if (overlay) {
-      overlay.remove();
-      chrome.storage.local.set({ overlayEnabled: false });
-      sendResponse({ success: true });
-    } else {
-      sendResponse({ error: 'Overlay not found' });
+  chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS), (existing) => {
+    const toSet = {};
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+      if (existing[key] === undefined) {
+        toSet[key] = value;
+      }
     }
-  }
-  
-  return true; // Keep message channel open for async response
-});
-
-// Periodically check if we should re-enable overlays (in case page was refreshed)
-setInterval(() => {
-  chrome.storage.local.get(['overlayEnabled'], (result) => {
-    if (result.overlayEnabled && document.readyState === 'complete') {
-      // Re-inject overlay logic - this will be handled by content script
-      console.log('Overlay enabled, checking for videos...');
+    if (Object.keys(toSet).length > 0) {
+      chrome.storage.local.set(toSet);
     }
   });
-}, 5000);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabFrameCounts.delete(tabId);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === 'loading') {
+    tabFrameCounts.delete(tabId);
+  }
+});
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message.action === 'frameVideoCount' && sender.tab && typeof sender.tab.id === 'number') {
+    const tabId = sender.tab.id;
+    const frameId = typeof sender.frameId === 'number' ? sender.frameId : 0;
+    let frames = tabFrameCounts.get(tabId);
+    if (!frames) {
+      frames = new Map();
+      tabFrameCounts.set(tabId, frames);
+    }
+    frames.set(frameId, Number(message.count) || 0);
+    sendResponse({ success: true });
+    return false;
+  }
+
+  if (message.action === 'getTabVideoCount') {
+    const tabId = message.tabId;
+    const frames = tabFrameCounts.get(tabId);
+    let total = 0;
+    if (frames) {
+      frames.forEach((n) => {
+        total += n;
+      });
+    }
+    sendResponse({ videoCount: total });
+    return false;
+  }
+
+  if (message.action === 'getOverlayState') {
+    chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS), (result) => {
+      sendResponse({ ...DEFAULT_SETTINGS, ...result });
+    });
+    return true;
+  }
+
+  if (message.action === 'toggleOverlay') {
+    const newState = typeof message.newState === 'boolean' ? message.newState : true;
+    chrome.storage.local.set({ overlayEnabled: newState }, () => {
+      sendResponse({ success: true, newState });
+    });
+    return true;
+  }
+
+  if (message.action === 'removeOverlay') {
+    chrome.storage.local.set({ overlayEnabled: false }, () => {
+      sendResponse({ success: true });
+    });
+    return true;
+  }
+
+  if (message.action === 'openSubtitlesSearch') {
+    (async () => {
+      try {
+        const { query, language, apiKey } = message;
+        const stored = await chrome.storage.local.get(['openSubtitlesApiKey']);
+        const key = (apiKey || stored.openSubtitlesApiKey || '').trim();
+        if (!key) {
+          sendResponse({ error: 'API_KEY_REQUIRED' });
+          return;
+        }
+        const params = new URLSearchParams({ query: query || '' });
+        if (language && language !== 'all') {
+          params.set('languages', language);
+        }
+        const res = await fetch(`https://api.opensubtitles.com/api/v1/subtitles?${params.toString()}`, {
+          headers: {
+            'Api-Key': key,
+            'Accept': 'application/json',
+            'User-Agent': 'VideoOverlayPlayer v1.0'
+          }
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          sendResponse({ error: `HTTP ${res.status}: ${errText.slice(0, 120)}` });
+          return;
+        }
+        const data = await res.json();
+        sendResponse({ results: data.data || [] });
+      } catch (err) {
+        sendResponse({ error: err.message || 'Search failed' });
+      }
+    })();
+    return true;
+  }
+
+  if (message.action === 'openSubtitlesDownload') {
+    (async () => {
+      try {
+        const { fileId, apiKey } = message;
+        const stored = await chrome.storage.local.get(['openSubtitlesApiKey']);
+        const key = (apiKey || stored.openSubtitlesApiKey || '').trim();
+        if (!key) {
+          sendResponse({ error: 'API_KEY_REQUIRED' });
+          return;
+        }
+        const res = await fetch('https://api.opensubtitles.com/api/v1/download', {
+          method: 'POST',
+          headers: {
+            'Api-Key': key,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'VideoOverlayPlayer v1.0'
+          },
+          body: JSON.stringify({ file_id: fileId })
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          sendResponse({ error: `HTTP ${res.status}: ${errText.slice(0, 120)}` });
+          return;
+        }
+        const data = await res.json();
+        if (!data.link) {
+          sendResponse({ error: 'No download link returned' });
+          return;
+        }
+        const subRes = await fetch(data.link);
+        if (!subRes.ok) {
+          sendResponse({ error: `Subtitle download failed (${subRes.status})` });
+          return;
+        }
+        const text = await subRes.text();
+        sendResponse({ text, fileName: data.file_name || 'subtitle.srt' });
+      } catch (err) {
+        sendResponse({ error: err.message || 'Download failed' });
+      }
+    })();
+    return true;
+  }
+
+  return false;
+});

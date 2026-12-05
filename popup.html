@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Video Overlay Player Settings</title>
+  <title>Video Overlay Player</title>
   <style>
     * {
       margin: 0;
@@ -12,134 +12,335 @@
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      width: 320px;
-      min-height: 200px;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      color: white;
-      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
+      width: 340px;
+      background: #0f111a;
+      color: #f1f5f9;
+      padding: 16px;
+      user-select: none;
     }
 
-    h1 {
-      font-size: 20px;
-      margin-bottom: 15px;
-      text-align: center;
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
 
-    .setting {
-      background: rgba(255, 255, 255, 0.15);
-      border-radius: 10px;
-      padding: 12px;
-      margin-bottom: 10px;
-      backdrop-filter: blur(10px);
-    }
-
-    .setting-label {
-      font-size: 13px;
-      opacity: 0.9;
-      margin-bottom: 8px;
-    }
-
-    .setting-control {
+    .brand {
       display: flex;
       align-items: center;
       gap: 10px;
     }
 
-    input[type="checkbox"] {
-      width: 20px;
-      height: 20px;
-      cursor: pointer;
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.35);
     }
 
-    select, button {
-      padding: 8px 12px;
-      border-radius: 6px;
-      border: none;
+    .brand-icon svg {
+      width: 18px;
+      height: 18px;
+      fill: #fff;
+    }
+
+    .brand-text h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-text p {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: 1px;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.16);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .setting-row + .setting-row {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .setting-info {
+      flex: 1;
+    }
+
+    .setting-title {
       font-size: 13px;
+      font-weight: 500;
+      color: #f8fafc;
+    }
+
+    .setting-desc {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    /* Pill toggle switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
       cursor: pointer;
+      inset: 0;
+      background: rgba(255, 255, 255, 0.16);
+      transition: background 0.2s ease;
+      border-radius: 999px;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      height: 16px;
+      width: 16px;
+      left: 3px;
+      bottom: 3px;
+      background: #fff;
+      transition: transform 0.2s ease;
+      border-radius: 50%;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    }
+
+    .switch input:checked + .slider {
+      background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(18px);
     }
 
     select {
-      background: rgba(255, 255, 255, 0.9);
-      color: #333;
+      width: 100%;
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #1a1d2b;
+      color: #f1f5f9;
+      font-size: 12.5px;
+      cursor: pointer;
+      outline: none;
     }
 
-    button {
-      background: rgba(255, 255, 255, 0.2);
-      color: white;
-      transition: background 0.3s;
+    select:focus {
+      border-color: #818cf8;
     }
 
-    button:hover {
-      background: rgba(255, 255, 255, 0.3);
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
     }
 
-    .status {
+    .btn {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.07);
+      color: #f1f5f9;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.12s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.13);
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      border-color: transparent;
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    }
+
+    .status-bar {
+      margin-top: 12px;
+      padding: 9px 12px;
+      border-radius: 9px;
       font-size: 12px;
-      opacity: 0.8;
-      margin-top: 10px;
-      text-align: center;
-      padding: 8px;
-      background: rgba(0, 0, 0, 0.2);
-      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.07);
     }
 
-    .status.active {
-      color: #4ade80;
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
     }
 
-    .status.inactive {
-      color: #f87171;
+    .status-bar.active .status-dot {
+      background: #4ade80;
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.6);
+    }
+
+    .status-bar.inactive .status-dot {
+      background: #f87171;
+    }
+
+    .status-bar.active {
+      color: #dcfce7;
+    }
+
+    .status-bar.inactive {
+      color: #cbd5e1;
     }
   </style>
 </head>
 <body>
-  <h1>🎬 Video Overlay Player</h1>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      </div>
+      <div class="brand-text">
+        <h1>Video Overlay Player</h1>
+        <p>Custom HTML5 video UI</p>
+      </div>
+    </div>
+    <span class="badge" id="video-count-badge">0 videos</span>
+  </div>
 
-  <!-- Toggle overlay -->
-  <div class="setting">
-    <div class="setting-label">Enable Overlay</div>
-    <div class="setting-control">
-      <input type="checkbox" id="overlay-toggle" onchange="toggleOverlay()">
-      <span>Show custom player on videos</span>
+  <div class="card">
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-title">Enable Custom Player</div>
+        <div class="setting-desc">Overlay custom controls on page videos</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="overlay-toggle">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-title">Auto-Enable on Load</div>
+        <div class="setting-desc">Attach automatically when pages open</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="auto-enable-toggle">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-title">Hide Native Controls</div>
+        <div class="setting-desc">Replace default browser player bar</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="hide-native-toggle">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-title">Auto-Hide Controls</div>
+        <div class="setting-desc">Fade out bar when playing &amp; idle</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="auto-hide-toggle">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="setting-row">
+      <div class="setting-info">
+        <div class="setting-title">Preload 5 Mins Ahead</div>
+        <div class="setting-desc">Buffer up to 5m ahead to reduce stalls</div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="preload-5min-toggle">
+        <span class="slider"></span>
+      </label>
     </div>
   </div>
 
-  <!-- Auto-enable setting -->
-  <div class="setting">
-    <div class="setting-label">Auto-Enable</div>
-    <div class="setting-control">
-      <input type="checkbox" id="auto-enable-toggle" onchange="toggleAutoEnable()">
-      <span>Automatically enable on page load</span>
+  <div class="card">
+    <div class="setting-info">
+      <div class="setting-title">Overlay Priority (Z-Index)</div>
+      <select id="zindex-select">
+        <option value="2147483647">Highest (Always on top)</option>
+        <option value="99999">High (99999)</option>
+        <option value="9999">Medium (9999)</option>
+        <option value="1000">Low (1000)</option>
+      </select>
     </div>
   </div>
 
-  <!-- Position setting -->
-  <div class="setting">
-    <div class="setting-label">Overlay Position</div>
-    <select id="position-select" onchange="changePosition()">
-      <option value="top-right">Top Right</option>
-      <option value="top-left">Top Left</option>
-      <option value="bottom-right">Bottom Right</option>
-      <option value="bottom-left">Bottom Left</option>
-      <option value="center">Center</option>
-    </select>
+  <div class="actions">
+    <button class="btn btn-primary" id="refresh-btn">Rescan Videos</button>
   </div>
 
-  <!-- Z-index setting -->
-  <div class="setting">
-    <div class="setting-label">Overlay Priority</div>
-    <select id="zindex-select" onchange="changeZIndex()">
-      <option value="2147483647">Highest (Always on top)</option>
-      <option value="9999">High</option>
-      <option value="1000">Medium</option>
-      <option value="100">Low</option>
-    </select>
+  <div class="status-bar inactive" id="status-display">
+    <span class="status-dot"></span>
+    <span id="status-text">Overlay is disabled</span>
   </div>
-
-  <!-- Status -->
-  <div class="status inactive" id="status-display">Overlay is disabled</div>
 
   <script src="popup.js"></script>
 </body>

@@ -1,499 +1,1613 @@
-// Content script - handles video detection and overlay injection
+// Content script - detects HTML5 videos and overlays a custom player UI on top of each video
 (function() {
   'use strict';
 
-  // Configuration
-  const CONFIG = {
-    overlaySelector: '#video-overlay-player',
-    videoSelectors: [
-      'video',
-      '.video-player',
-      '[data-video]',
-      'iframe[src*="youtube"]',
-      'iframe[src*="vimeo"]'
-    ],
-    overlayZIndex: 2147483647, // Highest possible z-index
-    overlayPosition: 'absolute',
-    overlayWidth: '100%',
-    overlayHeight: '100%'
+  const DEFAULT_SETTINGS = {
+    overlayEnabled: true,
+    autoEnable: true,
+    hideNativeControls: true,
+    autoHideControls: true,
+    preload5Min: true,
+    zIndex: 2147483647
   };
 
-  let overlayEnabled = false;
-  let currentVideoElement = null;
+  const PRELOAD_AHEAD_SECONDS = 300; // 5 minutes lookahead
 
-  // Initialize when DOM is ready
-  function init() {
-    checkOverlayState();
-    
-    // Listen for storage changes (from background script)
-    chrome.storage.onChanged.addListener((changes, namespace) => {
-      if (namespace === 'local' && changes.overlayEnabled) {
-        overlayEnabled = changes.overlayEnabled.newValue;
-        console.log('Overlay state changed:', overlayEnabled);
-        
-        if (overlayEnabled) {
-          // Find the first video element and inject overlay
-          const videoElement = findVideoElement();
-          if (videoElement) {
-            injectOverlay(videoElement);
+  const ICONS = {
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z"/></svg>',
+    replay10: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">10</text></svg>',
+    forward10: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">10</text></svg>',
+    volumeHigh: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>',
+    volumeMute: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>',
+    pip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z"/></svg>',
+    fullscreen: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
+    fullscreenExit: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>',
+    loop: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
+    cc: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>',
+    zoom: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/><path d="M12 10h-2v2H9v-2H7V9h2V7h1v2h2v1z"/></svg>'
+  };
+
+  let settings = { ...DEFAULT_SETTINGS };
+  const overlays = new Map(); // HTMLVideoElement -> instance
+  const dismissedVideos = new WeakSet();
+  let activeFullscreenVideo = null;
+  let syncRafId = null;
+  let scanTimer = null;
+
+  function formatTime(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const hrs = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    const secs = Math.floor(seconds % 60);
+    if (hrs > 0) {
+      return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+    return `${mins}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function getVideoTitle(video) {
+    if (video.dataset.title) return video.dataset.title.trim();
+    if (video.getAttribute('title')) return video.getAttribute('title').trim();
+    if (video.getAttribute('aria-label')) return video.getAttribute('aria-label').trim();
+
+    const section = video.closest('section, article, .video-container, .test-section, [data-video-title]');
+    if (section) {
+      const heading = section.querySelector('[data-video-title], .video-title, h1, h2, h3');
+      if (heading && heading.textContent.trim()) {
+        return heading.textContent.trim();
+      }
+    }
+
+    if (document.title) return document.title.trim();
+    return 'HTML5 Video';
+  }
+
+  function getResolutionLabel(video) {
+    const h = video.videoHeight || 0;
+    if (h >= 2160) return '4K';
+    if (h >= 1440) return '1440p';
+    if (h >= 1080) return '1080p';
+    if (h >= 720) return '720p';
+    if (h >= 480) return '480p';
+    if (h > 0) return `${h}p`;
+    return '';
+  }
+
+  function isVideoEligible(video) {
+    if (!video || !video.isConnected) return false;
+    if (video.hasAttribute('data-video-overlay-ignore')) return false;
+    if (dismissedVideos.has(video)) return false;
+
+    const style = window.getComputedStyle(video);
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+      return false;
+    }
+
+    const rect = video.getBoundingClientRect();
+    // Always attach if playing, otherwise require a reasonable player size
+    if (!video.paused && rect.width > 40 && rect.height > 40) return true;
+    return rect.width >= 150 && rect.height >= 90;
+  }
+
+  async function safeTogglePlay(video) {
+    try {
+      if (video.paused || video.ended) {
+        await video.play();
+      } else {
+        video.pause();
+      }
+    } catch (err) {
+      if (err && err.name !== 'AbortError') {
+        console.warn('[Video Overlay Player] Playback error:', err.message);
+      }
+    }
+  }
+
+  const hiddenSiteControlsMap = new WeakMap(); // HTMLVideoElement -> Set<HTMLElement>
+
+  function isSubtitleElement(el) {
+    const idAndClass = `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''}`.toLowerCase();
+    if (/(subtitle|caption|cue|vtt|timedtext)/.test(idAndClass)) {
+      // Only treat as subtitle display if it doesn't contain interactive buttons/sliders
+      if (!el.querySelector('button, input, [role="slider"], [role="button"]')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function hideOverlappingSiteControls(video) {
+    let hiddenSet = hiddenSiteControlsMap.get(video);
+    if (!hiddenSet) {
+      hiddenSet = new Set();
+      hiddenSiteControlsMap.set(video, hiddenSet);
+    }
+
+    const videoRect = video.getBoundingClientRect();
+    if (videoRect.width < 40 || videoRect.height < 40) return;
+
+    const inIframe = window.self !== window.top;
+    const containers = [];
+    let curr = video.parentElement;
+    let depth = 0;
+
+    while (curr && depth < 6) {
+      const isRoot = curr === document.body || curr === document.documentElement;
+      if (isRoot && !inIframe) break;
+      containers.push(curr);
+      if (isRoot) break;
+      curr = curr.parentElement;
+      depth++;
+    }
+
+    containers.forEach((container) => {
+      Array.from(container.children).forEach((child) => {
+        if (
+          child === video ||
+          child.classList.contains('vop-overlay') ||
+          child.contains(video) ||
+          child.tagName === 'SCRIPT' ||
+          child.tagName === 'STYLE' ||
+          child.tagName === 'LINK' ||
+          isSubtitleElement(child)
+        ) {
+          return;
+        }
+
+        const r = child.getBoundingClientRect();
+        const overlaps =
+          r.width > 0 &&
+          r.height > 0 &&
+          r.right > videoRect.left + 2 &&
+          r.left < videoRect.right - 2 &&
+          r.bottom > videoRect.top + 2 &&
+          r.top < videoRect.bottom - 2;
+
+        if (!overlaps) return;
+
+        const cs = window.getComputedStyle(child);
+        const isPositioned = cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky';
+        const hasInteractiveControls = Boolean(
+          child.matches('button, input, [role="button"], [role="slider"]') ||
+          child.querySelector('button, input, [role="button"], [role="slider"], svg')
+        );
+
+        // Hide if it's an overlaid element with controls, or inside an iframe player with controls
+        if (hasInteractiveControls && (isPositioned || inIframe)) {
+          child.classList.add('vop-hidden-site-control');
+          hiddenSet.add(child);
+        }
+      });
+    });
+  }
+
+  function restoreOverlappingSiteControls(video) {
+    const hiddenSet = hiddenSiteControlsMap.get(video);
+    if (!hiddenSet) return;
+    hiddenSet.forEach((el) => el.classList.remove('vop-hidden-site-control'));
+    hiddenSet.clear();
+  }
+
+  function applyNativeControlsPreference(video) {
+    if (settings.overlayEnabled && settings.hideNativeControls) {
+      if (video.dataset.vopHadControls === undefined) {
+        video.dataset.vopHadControls = video.hasAttribute('controls') ? '1' : '0';
+      }
+      video.controls = false;
+      video.classList.add('vop-hide-native');
+      hideOverlappingSiteControls(video);
+    } else {
+      restoreNativeControls(video);
+    }
+  }
+
+  function restoreNativeControls(video) {
+    video.classList.remove('vop-hide-native');
+    restoreOverlappingSiteControls(video);
+    if (video.dataset.vopHadControls === '1') {
+      video.controls = true;
+    }
+    delete video.dataset.vopHadControls;
+  }
+
+  function getBufferedAheadSeconds(video) {
+    if (!video.buffered || video.buffered.length === 0) return 0;
+    const t = video.currentTime || 0;
+    for (let i = 0; i < video.buffered.length; i++) {
+      const start = video.buffered.start(i);
+      const end = video.buffered.end(i);
+      if (t >= start - 0.5 && t <= end) {
+        return Math.max(0, end - t);
+      }
+    }
+    return 0;
+  }
+
+  function createBufferPrefetcher(video) {
+    const CHUNK_BYTES = 1572864; // 1.5 MB per range chunk
+    let abortCtrl = null;
+    let timerId = null;
+    let totalBytes = 0;
+    let probedSrc = '';
+    let rangeSupported = true;
+    let nextByte = 0;
+    let destroyed = false;
+
+    async function probeTotalBytes(src) {
+      if (probedSrc === src && totalBytes > 0) return totalBytes;
+      probedSrc = src;
+      totalBytes = 0;
+      rangeSupported = true;
+      nextByte = 0;
+
+      try {
+        const res = await fetch(src, {
+          method: 'GET',
+          headers: { Range: 'bytes=0-0' },
+          signal: abortCtrl.signal
+        });
+        if (res.status === 206) {
+          const cr = res.headers.get('Content-Range');
+          const match = cr && cr.match(/\/(\d+)$/);
+          if (match) {
+            totalBytes = parseInt(match[1], 10);
+            return totalBytes;
           }
-        } else {
-          removeOverlay();
         }
+        rangeSupported = false;
+      } catch (_) {
+        rangeSupported = false;
       }
-    });
-
-    // Listen for messages from background script
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-      if (message.action === 'toggleOverlay') {
-        overlayEnabled = message.newState;
-        
-        if (overlayEnabled && currentVideoElement) {
-          injectOverlay(currentVideoElement);
-        } else if (!overlayEnabled) {
-          removeOverlay();
-        }
-        
-        sendResponse({ success: true });
-      } else if (message.action === 'removeOverlay') {
-        removeOverlay();
-        sendResponse({ success: true });
-      }
-      
-      return true;
-    });
-
-    // Watch for new video elements added to DOM
-    const observer = new MutationObserver(checkForNewVideos);
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true
-    });
-
-    console.log('Video Overlay Player initialized');
-  }
-
-  // Check overlay state from storage
-  function checkOverlayState() {
-    chrome.storage.local.get(['overlayEnabled'], (result) => {
-      overlayEnabled = result.overlayEnabled ?? false;
-      
-      if (overlayEnabled && currentVideoElement) {
-        injectOverlay(currentVideoElement);
-      } else if (!overlayEnabled) {
-        removeOverlay();
-      }
-    });
-  }
-
-  // Find a video element on the page
-  function findVideoElement() {
-    for (const selector of CONFIG.videoSelectors) {
-      const elements = document.querySelectorAll(selector);
-      for (const element of elements) {
-        if (!element.classList.contains('video-overlay-ignore')) {
-          return element;
-        }
-      }
-    }
-    return null;
-  }
-
-  // Inject the overlay player
-  function injectOverlay(videoElement) {
-    // Check if overlay already exists
-    const existingOverlay = document.querySelector(CONFIG.overlaySelector);
-    if (existingOverlay) {
-      console.log('Overlay already exists');
-      return;
+      return 0;
     }
 
-    // Create overlay container
-    const overlayContainer = document.createElement('div');
-    overlayContainer.id = 'video-overlay-player';
-    overlayContainer.style.cssText = `
-      position: ${CONFIG.overlayPosition};
-      width: ${CONFIG.overlayWidth};
-      height: ${CONFIG.overlayHeight};
-      z-index: ${CONFIG.overlayZIndex};
-      pointer-events: none; /* Let clicks pass through to video */
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    `;
+    async function step() {
+      if (destroyed || !settings.overlayEnabled || !settings.preload5Min) return;
 
-    // Create overlay content
-    const overlayContent = document.createElement('div');
-    overlayContent.style.cssText = `
-      pointer-events: auto;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      border-radius: 12px;
-      padding: 20px;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-      min-width: 300px;
-      max-width: 400px;
-    `;
+      if (video.preload !== 'auto') {
+        video.preload = 'auto';
+      }
 
-    // Header with title and toggle button
-    const header = document.createElement('div');
-    header.style.cssText = 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;';
-    
-    const title = document.createElement('h3');
-    title.textContent = '🎬 Custom Video Player';
-    title.style.margin = '0';
-    title.style.color = '#fff';
-    title.style.fontWeight = '600';
+      const src = video.currentSrc || video.src;
+      if (!src || src.startsWith('blob:') || src.startsWith('data:')) {
+        return;
+      }
 
-    const toggleButton = createToggleButton();
-    header.appendChild(title);
-    header.appendChild(toggleButton);
+      const duration = video.duration;
+      if (!Number.isFinite(duration) || duration <= 0) return;
 
-    // Video info section
-    const infoSection = document.createElement('div');
-    infoSection.style.cssText = 'margin-bottom: 15px; color: #fff; font-size: 14px;';
-    
-    const videoTitle = document.createElement('p');
-    videoTitle.textContent = 'Video Title (if available)';
-    videoTitle.style.margin = '0 0 8px 0';
+      const bufferedAhead = getBufferedAheadSeconds(video);
+      if (bufferedAhead >= PRELOAD_AHEAD_SECONDS) return;
 
-    const videoDuration = document.createElement('p');
-    videoDuration.textContent = ''; // Will be populated if duration is available
-    videoDuration.style.margin = '0';
-    infoSection.appendChild(videoTitle);
-    infoSection.appendChild(videoDuration);
+      if (!rangeSupported && probedSrc === src) return;
 
-    // Controls section
-    const controlsSection = document.createElement('div');
-    controlsSection.style.cssText = 'display: flex; gap: 10px; margin-bottom: 15px;';
-    
-    const playButton = createControlButton('▶', 'Play/Pause Video');
-    const speedButton = createSpeedButton();
-    const fullscreenButton = createFullscreenButton();
-    
-    controlsSection.appendChild(playButton);
-    controlsSection.appendChild(speedButton);
-    controlsSection.appendChild(fullscreenButton);
+      abortCtrl = new AbortController();
+      const size = await probeTotalBytes(src);
+      if (!size || !rangeSupported || destroyed) return;
 
-    // Settings section
-    const settingsSection = document.createElement('div');
-    settingsSection.style.cssText = 'display: flex; gap: 10px;';
-    
-    const themeToggle = createThemeToggle();
-    const qualitySelector = createQualitySelector();
-    
-    settingsSection.appendChild(themeToggle);
-    settingsSection.appendChild(qualitySelector);
+      const bytesPerSec = size / duration;
+      const targetTime = Math.min(duration, (video.currentTime || 0) + PRELOAD_AHEAD_SECONDS);
+      const targetByte = Math.min(size - 1, Math.floor(targetTime * bytesPerSec));
+      const minStartByte = Math.floor(((video.currentTime || 0) + bufferedAhead) * bytesPerSec);
 
-    // Close button
-    const closeButton = document.createElement('button');
-    closeButton.textContent = '✕';
-    closeButton.style.cssText = `
-      background: rgba(255, 255, 255, 0.2);
-      border: none;
-      color: white;
-      font-size: 24px;
-      cursor: pointer;
-      padding: 5px 10px;
-      border-radius: 8px;
-      margin-left: auto;
-    `;
-    closeButton.onclick = () => removeOverlay();
+      if (nextByte < minStartByte || nextByte > targetByte + CHUNK_BYTES * 2) {
+        nextByte = minStartByte;
+      }
 
-    // Assemble overlay
-    overlayContent.appendChild(header);
-    overlayContent.appendChild(infoSection);
-    overlayContent.appendChild(controlsSection);
-    overlayContent.appendChild(settingsSection);
-    overlayContent.appendChild(closeButton);
-    
-    overlayContainer.appendChild(overlayContent);
-    document.body.appendChild(overlayContainer);
+      if (nextByte >= targetByte) return;
 
-    // Populate video info if available
-    populateVideoInfo(videoElement);
+      const endByte = Math.min(targetByte, nextByte + CHUNK_BYTES - 1);
+      try {
+        await fetch(src, {
+          method: 'GET',
+          headers: { Range: `bytes=${nextByte}-${endByte}` },
+          signal: abortCtrl.signal
+        });
+        nextByte = endByte + 1;
+      } catch (_) {
+        return;
+      }
 
-    // Add event listeners to controls
-    setupControlListeners();
+      if (!destroyed && nextByte < targetByte) {
+        timerId = setTimeout(step, 250);
+      }
+    }
 
-    console.log('Overlay injected successfully');
-  }
+    function schedule() {
+      clearTimeout(timerId);
+      if (!destroyed && settings.overlayEnabled && settings.preload5Min) {
+        timerId = setTimeout(step, 400);
+      }
+    }
 
-  // Create toggle button for overlay visibility
-  function createToggleButton() {
-    const btn = document.createElement('button');
-    btn.textContent = '👁️';
-    btn.style.cssText = `
-      background: rgba(255, 255, 255, 0.2);
-      border: none;
-      color: white;
-      font-size: 16px;
-      cursor: pointer;
-      padding: 8px 12px;
-      border-radius: 8px;
-      transition: background 0.3s;
-    `;
-    btn.title = 'Toggle overlay visibility';
-    btn.onclick = () => {
-      const overlay = document.getElementById('video-overlay-player');
-      if (overlay) {
-        overlay.style.display = overlay.style.display === 'none' ? 'flex' : 'none';
+    function resetForSeek() {
+      if (abortCtrl) abortCtrl.abort();
+      nextByte = 0;
+      schedule();
+    }
+
+    return {
+      schedule,
+      resetForSeek,
+      destroy() {
+        destroyed = true;
+        clearTimeout(timerId);
+        if (abortCtrl) abortCtrl.abort();
       }
     };
-    return btn;
   }
 
-  // Create play/pause button
-  function createControlButton(icon, title) {
-    const btn = document.createElement('button');
-    btn.innerHTML = icon;
-    btn.style.cssText = `
-      background: rgba(255, 255, 255, 0.9);
-      border: none;
-      color: #333;
-      font-size: 18px;
-      cursor: pointer;
-      padding: 10px 16px;
-      border-radius: 8px;
-      transition: all 0.3s;
-    `;
-    btn.title = title;
-    return btn;
+  function parseSubTime(ts) {
+    const clean = ts.trim().replace(',', '.');
+    const parts = clean.split(':');
+    if (parts.length === 3) {
+      return parseFloat(parts[0]) * 3600 + parseFloat(parts[1]) * 60 + parseFloat(parts[2]);
+    }
+    if (parts.length === 2) {
+      return parseFloat(parts[0]) * 60 + parseFloat(parts[1]);
+    }
+    return 0;
   }
 
-  // Create speed selector button
-  function createSpeedButton() {
-    const btn = document.createElement('button');
-    btn.textContent = '1x';
-    btn.style.cssText = `
-      background: rgba(255, 255, 255, 0.9);
-      border: none;
-      color: #333;
-      font-size: 14px;
-      cursor: pointer;
-      padding: 8px 12px;
-      border-radius: 8px;
-    `;
-    btn.title = 'Playback speed';
-    return btn;
+  function parseSubtitles(rawText) {
+    if (!rawText) return [];
+    const text = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/^\uFEFF/, '');
+    const blocks = text.split(/\n{2,}/);
+    const cues = [];
+
+    for (const block of blocks) {
+      const lines = block.split('\n').map((l) => l.trimEnd());
+      if (lines.length === 0) continue;
+      if (/^WEBVTT|^NOTE|^STYLE/i.test(lines[0])) continue;
+
+      let timeLineIdx = lines.findIndex((l) => l.includes('-->'));
+      if (timeLineIdx === -1) continue;
+
+      const timeLine = lines[timeLineIdx];
+      const match = timeLine.match(/(\d{1,2}:?\d{2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*(\d{1,2}:?\d{2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2}[.,]\d{1,3})/);
+      if (!match) continue;
+
+      const start = parseSubTime(match[1]);
+      const end = parseSubTime(match[2]);
+      const body = lines.slice(timeLineIdx + 1).join('\n').replace(/<[^>]+>/g, '').trim();
+      if (body && Number.isFinite(start) && Number.isFinite(end)) {
+        cues.push({ start, end, text: body });
+      }
+    }
+    return cues;
   }
 
-  // Create fullscreen button
-  function createFullscreenButton() {
-    const btn = document.createElement('button');
-    btn.textContent = '⛶';
-    btn.style.cssText = `
-      background: rgba(255, 255, 255, 0.9);
-      border: none;
-      color: #333;
-      font-size: 16px;
-      cursor: pointer;
-      padding: 8px 12px;
-      border-radius: 8px;
-    `;
-    btn.title = 'Fullscreen';
-    return btn;
-  }
+  function scrapeQualityButtonsFromRoots(roots) {
+    const options = [];
+    const seen = new Set();
+    const qualityRegex = /^(auto(?:\s*\(\d+p\))?|\d{3,4}p(?:\s*hd)?|4k|2k|uhd|fhd|hd|sd|high|medium|low)$/i;
 
-  // Create theme toggle
-  function createThemeToggle() {
-    const btn = document.createElement('button');
-    btn.textContent = '🌙/☀️';
-    btn.style.cssText = `
-      background: rgba(255, 255, 255, 0.9);
-      border: none;
-      color: #333;
-      font-size: 14px;
-      cursor: pointer;
-      padding: 8px 12px;
-      border-radius: 8px;
-    `;
-    btn.title = 'Toggle theme';
-    return btn;
-  }
-
-  // Create quality selector
-  function createQualitySelector() {
-    const select = document.createElement('select');
-    select.style.cssText = `
-      background: rgba(255, 255, 255, 0.9);
-      border: none;
-      color: #333;
-      font-size: 14px;
-      cursor: pointer;
-      padding: 8px 12px;
-      border-radius: 8px;
-    `;
-    
-    const options = ['Auto', '1080p', '720p', '480p', '360p'];
-    options.forEach(quality => {
-      const option = document.createElement('option');
-      option.value = quality;
-      option.textContent = quality;
-      select.appendChild(option);
+    roots.forEach((root) => {
+      if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
+      root.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="option"], li, a').forEach((el) => {
+        if (el.closest('.vop-overlay')) return;
+        const rawText = (el.getAttribute('data-quality') || el.getAttribute('data-value') || el.textContent || '').trim();
+        // Clean whitespace/newlines
+        const txt = rawText.replace(/\s+/g, ' ');
+        if (txt && qualityRegex.test(txt) && !seen.has(txt.toLowerCase())) {
+          seen.add(txt.toLowerCase());
+          const isActive =
+            el.getAttribute('aria-checked') === 'true' ||
+            el.getAttribute('aria-selected') === 'true' ||
+            /active|selected|checked/i.test(el.className || '');
+          options.push({ type: 'dom', label: txt, element: el, isActive });
+        }
+      });
     });
-    
-    return select;
+    return options;
   }
 
-  // Populate video information if available
-  function populateVideoInfo(videoElement) {
-    try {
-      // Get video title from data attributes or parent elements
-      let title = '';
-      
-      // Check for common title patterns
-      const titleElements = [
-        ...document.querySelectorAll('[data-video-title]'),
-        ...document.querySelectorAll('.video-title, .title, h1, h2, h3'),
-        document.title
-      ];
-      
-      if (titleElements.length > 0) {
-        title = titleElements[0].textContent?.trim() || 'Video';
-      } else if (videoElement.dataset.title) {
-        title = videoElement.dataset.title;
-      }
+  function findSettingsTriggers(roots) {
+    const triggers = [];
+    roots.forEach((root) => {
+      if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
+      root.querySelectorAll('button, [role="button"]').forEach((btn) => {
+        if (btn.closest('.vop-overlay')) return;
+        const meta = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('data-plyr') || ''} ${typeof btn.className === 'string' ? btn.className : ''} ${btn.textContent || ''}`.toLowerCase();
+        if (/(quality|setting|gear|resolution|hd)/.test(meta)) {
+          triggers.push(btn);
+        }
+      });
+    });
+    return triggers;
+  }
 
-      // Set title with fallback
-      const videoTitleEl = document.querySelector('#video-overlay-player .video-title');
-      if (videoTitleEl) {
-        videoTitleEl.textContent = title || 'Video Title';
+  async function discoverQualityOptionsAsync(video) {
+    const options = [];
+    const sources = Array.from(video.querySelectorAll('source'));
+    sources.forEach((srcEl, idx) => {
+      const label = srcEl.getAttribute('label') || srcEl.getAttribute('data-quality') || srcEl.getAttribute('res') || srcEl.getAttribute('size') || `Source ${idx + 1}`;
+      if (srcEl.src) {
+        options.push({ type: 'source', label, src: srcEl.src, isActive: video.currentSrc === srcEl.src });
       }
+    });
+    if (options.length > 0) return options;
 
-      // Get duration if available
-      let durationText = '';
+    // Collect hidden player containers + body portals (for React/Radix/HeadlessUI menus)
+    const getSearchRoots = () => {
+      const roots = [];
+      const hidden = hiddenSiteControlsMap.get(video);
+      if (hidden) hidden.forEach((el) => roots.push(el));
+      if (video.parentElement) roots.push(video.parentElement);
+      Array.from(document.body.children).forEach((el) => {
+        if (!el.classList.contains('vop-overlay') && el !== video) {
+          roots.push(el);
+        }
+      });
+      return roots;
+    };
+
+    let domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
+    if (domOpts.length > 1) return domOpts;
+
+    // Probe site's hidden Settings/Quality button to surface lazy-rendered quality items
+    const triggers = findSettingsTriggers(getSearchRoots());
+    for (const trigger of triggers.slice(0, 3)) {
       try {
-        const duration = videoElement.duration;
-        if (!isNaN(duration)) {
-          const minutes = Math.floor(duration / 60);
-          const seconds = Math.floor(duration % 60);
-          durationText = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+        trigger.click();
+        await new Promise((r) => setTimeout(r, 90));
+        domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
+        if (domOpts.length > 1) {
+          // Close menu after scraping if needed? Keep reference to trigger to close on select
+          return domOpts;
         }
-      } catch (e) {}
+        // Check if a "Quality" submenu button appeared inside settings
+        const subQuality = findSettingsTriggers(getSearchRoots()).find(
+          (b) => b !== trigger && /quality|resolution/i.test(`${b.textContent || ''} ${b.getAttribute('aria-label') || ''}`)
+        );
+        if (subQuality) {
+          subQuality.click();
+          await new Promise((r) => setTimeout(r, 80));
+          domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
+          if (domOpts.length > 1) return domOpts;
+        }
+      } catch (_) {}
+    }
 
-      // Set duration if available
-      const videoDurationEl = document.querySelector('#video-overlay-player .video-duration');
-      if (videoDurationEl && durationText) {
-        videoDurationEl.textContent = `⏱️ ${durationText}`;
+    return domOpts;
+  }
+
+  function createOverlayForVideo(video) {
+    if (overlays.has(video)) return overlays.get(video);
+
+    const root = document.createElement('div');
+    root.className = 'vop-overlay vop-visible';
+    root.setAttribute('tabindex', '0');
+    root.style.zIndex = String(settings.zIndex || 2147483647);
+
+    root.innerHTML = `
+      <div class="vop-top-bar">
+        <div class="vop-title-wrap">
+          <span class="vop-title"></span>
+          <span class="vop-badge" style="display:none;"></span>
+          <span class="vop-buffer-pill" style="display:none;" title="5-minute lookahead buffer"></span>
+        </div>
+        <div class="vop-top-actions">
+          <button class="vop-icon-btn vop-loop-btn" title="Toggle Loop" type="button">${ICONS.loop}</button>
+          <button class="vop-icon-btn vop-pip-btn" title="Picture-in-Picture" type="button">${ICONS.pip}</button>
+          <button class="vop-icon-btn vop-close-btn" title="Hide Overlay for this Video" type="button">${ICONS.close}</button>
+        </div>
+      </div>
+
+      <button class="vop-center-play" title="Play / Pause" type="button">${ICONS.play}</button>
+      <div class="vop-pulse" aria-hidden="true"></div>
+      <div class="vop-subtitle-display" aria-live="polite"></div>
+
+      <div class="vop-bottom-bar">
+        <div class="vop-progress-wrap" role="slider" aria-label="Seek">
+          <div class="vop-progress-tooltip">0:00</div>
+          <div class="vop-progress-track">
+            <div class="vop-progress-buffered"></div>
+            <div class="vop-progress-filled"></div>
+          </div>
+          <div class="vop-progress-thumb"></div>
+        </div>
+
+        <div class="vop-controls-row">
+          <div class="vop-controls-left">
+            <button class="vop-icon-btn vop-play-btn" title="Play / Pause (Space)" type="button">${ICONS.play}</button>
+            <button class="vop-icon-btn vop-rew-btn" title="Rewind 10s" type="button">${ICONS.replay10}</button>
+            <button class="vop-icon-btn vop-fwd-btn" title="Forward 10s" type="button">${ICONS.forward10}</button>
+
+            <div class="vop-volume-group">
+              <button class="vop-icon-btn vop-mute-btn" title="Mute / Unmute (M)" type="button">${ICONS.volumeHigh}</button>
+              <input class="vop-volume-slider" type="range" min="0" max="1" step="0.02" value="1" aria-label="Volume">
+            </div>
+
+            <span class="vop-time">0:00 / 0:00</span>
+          </div>
+
+          <div class="vop-controls-right">
+            <div class="vop-menu-wrap vop-cc-wrap">
+              <button class="vop-icon-btn vop-cc-btn" title="Subtitles &amp; OpenSubtitles" type="button">${ICONS.cc}</button>
+              <div class="vop-popover vop-cc-popover">
+                <div class="vop-cc-section">
+                  <div class="vop-popover-title">Native Subtitles</div>
+                  <div class="vop-native-tracks"></div>
+                </div>
+                <div class="vop-cc-section">
+                  <div class="vop-popover-title">OpenSubtitles Search</div>
+                  <div class="vop-cc-search-row">
+                    <input class="vop-input vop-os-query" type="text" placeholder="Movie or show title...">
+                    <select class="vop-select vop-os-lang">
+                      <option value="en">EN</option>
+                      <option value="es">ES</option>
+                      <option value="fr">FR</option>
+                      <option value="de">DE</option>
+                      <option value="pt">PT</option>
+                      <option value="ar">AR</option>
+                      <option value="hi">HI</option>
+                      <option value="ja">JA</option>
+                      <option value="ko">KO</option>
+                      <option value="zh">ZH</option>
+                      <option value="all">All</option>
+                    </select>
+                    <button class="vop-mini-btn vop-os-search-btn" type="button">Go</button>
+                  </div>
+                  <div class="vop-cc-search-row vop-os-key-row">
+                    <input class="vop-input vop-os-key" type="password" placeholder="OpenSubtitles API Key (optional)">
+                    <button class="vop-mini-btn vop-os-save-key" type="button">Save</button>
+                  </div>
+                  <div class="vop-cc-status vop-os-status"></div>
+                  <div class="vop-cc-results vop-os-results"></div>
+                </div>
+                <div class="vop-cc-section">
+                  <div class="vop-cc-sync-row">
+                    <button class="vop-mini-btn vop-local-sub-btn" type="button">Load .SRT / .VTT</button>
+                    <input class="vop-local-sub-input" type="file" accept=".srt,.vtt" style="display:none;">
+                    <div>
+                      <button class="vop-mini-btn vop-sub-delay-minus" type="button">-0.5s</button>
+                      <span class="vop-sub-offset">0.0s</span>
+                      <button class="vop-mini-btn vop-sub-delay-plus" type="button">+0.5s</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="vop-menu-wrap vop-zoom-wrap">
+              <button class="vop-pill-btn vop-zoom-btn" title="Zoom / Aspect" type="button">100%</button>
+              <div class="vop-popover vop-zoom-menu">
+                <div class="vop-popover-title">Video Zoom</div>
+                <button class="vop-menu-item active" data-zoom="1" data-fit="contain" type="button">Fit (100%)</button>
+                <button class="vop-menu-item" data-zoom="1" data-fit="cover" type="button">Fill (Crop)</button>
+                <button class="vop-menu-item" data-zoom="1.25" data-fit="contain" type="button">125%</button>
+                <button class="vop-menu-item" data-zoom="1.5" data-fit="contain" type="button">150%</button>
+                <button class="vop-menu-item" data-zoom="2" data-fit="contain" type="button">200%</button>
+                <div class="vop-zoom-stepper">
+                  <button class="vop-mini-btn vop-zoom-out" type="button">-</button>
+                  <span class="vop-zoom-val" style="font-size:11px;font-weight:600;">100%</span>
+                  <button class="vop-mini-btn vop-zoom-in" type="button">+</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="vop-menu-wrap vop-quality-wrap">
+              <button class="vop-pill-btn vop-quality-btn" title="Video Quality" type="button">HD</button>
+              <div class="vop-popover vop-quality-menu"></div>
+            </div>
+
+            <div class="vop-speed-wrap">
+              <button class="vop-pill-btn vop-speed-btn" title="Playback Speed" type="button">1x</button>
+              <div class="vop-speed-menu">
+                ${[0.5, 0.75, 1, 1.25, 1.5, 2].map(s => `<button class="vop-speed-option" data-speed="${s}" type="button">${s}x</button>`).join('')}
+              </div>
+            </div>
+            <button class="vop-icon-btn vop-fs-btn" title="Fullscreen (F)" type="button">${ICONS.fullscreen}</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const els = {
+      root,
+      title: root.querySelector('.vop-title'),
+      badge: root.querySelector('.vop-badge'),
+      bufferPill: root.querySelector('.vop-buffer-pill'),
+      loopBtn: root.querySelector('.vop-loop-btn'),
+      pipBtn: root.querySelector('.vop-pip-btn'),
+      closeBtn: root.querySelector('.vop-close-btn'),
+      centerPlay: root.querySelector('.vop-center-play'),
+      pulse: root.querySelector('.vop-pulse'),
+      subtitleDisplay: root.querySelector('.vop-subtitle-display'),
+      progressWrap: root.querySelector('.vop-progress-wrap'),
+      progressTooltip: root.querySelector('.vop-progress-tooltip'),
+      progressBuffered: root.querySelector('.vop-progress-buffered'),
+      progressFilled: root.querySelector('.vop-progress-filled'),
+      progressThumb: root.querySelector('.vop-progress-thumb'),
+      playBtn: root.querySelector('.vop-play-btn'),
+      rewBtn: root.querySelector('.vop-rew-btn'),
+      fwdBtn: root.querySelector('.vop-fwd-btn'),
+      muteBtn: root.querySelector('.vop-mute-btn'),
+      volumeSlider: root.querySelector('.vop-volume-slider'),
+      time: root.querySelector('.vop-time'),
+      ccBtn: root.querySelector('.vop-cc-btn'),
+      ccMenu: root.querySelector('.vop-cc-popover'),
+      nativeTracks: root.querySelector('.vop-native-tracks'),
+      osQuery: root.querySelector('.vop-os-query'),
+      osLang: root.querySelector('.vop-os-lang'),
+      osSearchBtn: root.querySelector('.vop-os-search-btn'),
+      osKeyRow: root.querySelector('.vop-os-key-row'),
+      osKeyInput: root.querySelector('.vop-os-key'),
+      osSaveKeyBtn: root.querySelector('.vop-os-save-key'),
+      osStatus: root.querySelector('.vop-os-status'),
+      osResults: root.querySelector('.vop-os-results'),
+      localSubBtn: root.querySelector('.vop-local-sub-btn'),
+      localSubInput: root.querySelector('.vop-local-sub-input'),
+      subDelayMinus: root.querySelector('.vop-sub-delay-minus'),
+      subDelayPlus: root.querySelector('.vop-sub-delay-plus'),
+      subOffset: root.querySelector('.vop-sub-offset'),
+      zoomBtn: root.querySelector('.vop-zoom-btn'),
+      zoomMenu: root.querySelector('.vop-zoom-menu'),
+      zoomVal: root.querySelector('.vop-zoom-val'),
+      zoomOut: root.querySelector('.vop-zoom-out'),
+      zoomIn: root.querySelector('.vop-zoom-in'),
+      qualityBtn: root.querySelector('.vop-quality-btn'),
+      qualityMenu: root.querySelector('.vop-quality-menu'),
+      speedWrap: root.querySelector('.vop-speed-wrap'),
+      speedBtn: root.querySelector('.vop-speed-btn'),
+      speedMenu: root.querySelector('.vop-speed-menu'),
+      fsBtn: root.querySelector('.vop-fs-btn')
+    };
+
+    let hideTimer = null;
+    let isSeeking = false;
+    let currentZoom = 1;
+    let currentFit = 'contain';
+    const origTransform = video.style.transform;
+    const origObjectFit = video.style.objectFit;
+    let customCues = [];
+    let subOffsetSeconds = 0;
+
+    function closeAllPopovers(except) {
+      [els.speedMenu, els.ccMenu, els.zoomMenu, els.qualityMenu].forEach((m) => {
+        if (m !== except) m.classList.remove('open');
+      });
+    }
+
+    function applyZoom(zoom, fit) {
+      currentZoom = Math.min(3, Math.max(0.5, Math.round(zoom * 100) / 100));
+      currentFit = fit || currentFit;
+      video.style.transform = currentZoom === 1 ? origTransform : `scale(${currentZoom})`;
+      video.style.objectFit = currentFit === 'cover' ? 'cover' : (origObjectFit || 'contain');
+      const label = currentFit === 'cover' && currentZoom === 1 ? 'Fill' : `${Math.round(currentZoom * 100)}%`;
+      els.zoomBtn.textContent = label;
+      els.zoomVal.textContent = `${Math.round(currentZoom * 100)}%`;
+      els.zoomMenu.querySelectorAll('.vop-menu-item').forEach((item) => {
+        const iz = parseFloat(item.dataset.zoom);
+        const ifit = item.dataset.fit;
+        item.classList.toggle('active', iz === currentZoom && ifit === currentFit);
+      });
+    }
+
+    function renderNativeTracks() {
+      const tracks = Array.from(video.textTracks || []);
+      if (tracks.length === 0) {
+        els.nativeTracks.innerHTML = '<div class="vop-cc-status">No native subtitle tracks found</div>';
+        return;
+      }
+      const anyShowing = tracks.some((t) => t.mode === 'showing');
+      els.nativeTracks.innerHTML = '';
+
+      const offBtn = document.createElement('button');
+      offBtn.type = 'button';
+      offBtn.className = `vop-menu-item${!anyShowing && customCues.length === 0 ? ' active' : ''}`;
+      offBtn.textContent = 'Off';
+      offBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        tracks.forEach((t) => { t.mode = 'disabled'; });
+        customCues = [];
+        renderSubtitleCue();
+        renderNativeTracks();
+      });
+      els.nativeTracks.appendChild(offBtn);
+
+      tracks.forEach((track, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vop-menu-item${track.mode === 'showing' ? ' active' : ''}`;
+        btn.textContent = track.label || track.language || `Track ${idx + 1}`;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          customCues = [];
+          tracks.forEach((t, i) => {
+            t.mode = i === idx ? 'showing' : 'disabled';
+          });
+          renderSubtitleCue();
+          renderNativeTracks();
+        });
+        els.nativeTracks.appendChild(btn);
+      });
+    }
+
+    async function renderQualityMenu() {
+      const resLabel = getResolutionLabel(video) || 'Auto';
+      els.qualityBtn.textContent = resLabel;
+      els.qualityMenu.innerHTML = '<div class="vop-popover-title">Quality</div><div class="vop-cc-status" style="padding:4px 6px;">Detecting qualities...</div>';
+
+      const opts = await discoverQualityOptionsAsync(video);
+      els.qualityMenu.innerHTML = '<div class="vop-popover-title">Quality</div>';
+
+      if (opts.length === 0) {
+        const info = document.createElement('div');
+        info.className = 'vop-cc-status';
+        info.style.padding = '4px 6px';
+        info.textContent = `${resLabel} (Current Stream)`;
+        els.qualityMenu.appendChild(info);
+        return;
       }
 
-    } catch (error) {
-      console.warn('Could not populate video info:', error);
-    }
-  }
-
-  // Setup event listeners for controls
-  function setupControlListeners() {
-    const overlay = document.getElementById('video-overlay-player');
-    if (!overlay || !currentVideoElement) return;
-
-    // Play/Pause button
-    const playBtn = overlay.querySelector('[title="Play/Pause Video"]');
-    if (playBtn && currentVideoElement) {
-      playBtn.onclick = () => {
-        if (currentVideoElement.paused) {
-          currentVideoElement.play();
-        } else {
-          currentVideoElement.pause();
-        }
-      };
-    }
-
-    // Speed button - show speed options
-    const speedBtn = overlay.querySelector('[title="Playback speed"]');
-    if (speedBtn) {
-      speedBtn.onclick = () => {
-        const speeds = [0.5, 1, 1.25, 1.5, 2];
-        let currentIndex = speeds.indexOf(currentVideoElement.playbackRate);
-        
-        // Cycle through speeds
-        currentIndex = (currentIndex + 1) % speeds.length;
-        currentVideoElement.playbackRate = speeds[currentIndex];
-        speedBtn.textContent = speeds[currentIndex] + 'x';
-      };
+      opts.forEach((opt) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `vop-menu-item${opt.isActive ? ' active' : ''}`;
+        btn.textContent = opt.label;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (opt.type === 'source') {
+            const t = video.currentTime || 0;
+            const wasPaused = video.paused;
+            video.src = opt.src;
+            video.currentTime = t;
+            if (!wasPaused) safeTogglePlay(video);
+          } else if (opt.type === 'dom' && opt.element) {
+            opt.element.click();
+          }
+          els.qualityBtn.textContent = opt.label;
+          els.qualityMenu.classList.remove('open');
+        });
+        els.qualityMenu.appendChild(btn);
+      });
     }
 
-    // Fullscreen button
-    const fullscreenBtn = overlay.querySelector('[title="Fullscreen"]');
-    if (fullscreenBtn && currentVideoElement) {
-      fullscreenBtn.onclick = () => {
-        if (!document.fullscreenElement) {
-          currentVideoElement.requestFullscreen();
-        } else {
-          document.exitFullscreen();
-        }
-      };
-    }
-
-    // Theme toggle
-    const themeToggle = overlay.querySelector('[title="Toggle theme"]');
-    if (themeToggle) {
-      let isDark = true;
-      themeToggle.onclick = () => {
-        isDark = !isDark;
-        const body = document.body;
-        if (isDark) {
-          body.style.backgroundColor = '#1a1a2e';
-          body.style.color = '#fff';
-        } else {
-          body.style.backgroundColor = '#f5f5f5';
-          body.style.color = '#333';
-        }
-      };
-    }
-
-    // Quality selector - simulate quality change (for demonstration)
-    const qualitySelector = overlay.querySelector('select');
-    if (qualitySelector) {
-      qualitySelector.onchange = () => {
-        console.log('Quality changed to:', qualitySelector.value);
-        // In a real implementation, this would fetch different video sources
-      };
-    }
-
-    // Close button
-    const closeButton = overlay.querySelector('#close-button');
-    if (closeButton) {
-      closeButton.onclick = () => removeOverlay();
-    }
-  }
-
-  // Remove the overlay
-  function removeOverlay() {
-    const overlay = document.getElementById('video-overlay-player');
-    if (overlay) {
-      overlay.remove();
-      
-      // Clear current video reference
-      currentVideoElement = null;
-      
-      console.log('Overlay removed');
-    }
-  }
-
-  // Check for new videos added to DOM
-  function checkForNewVideos() {
-    const videoElement = findVideoElement();
-    
-    if (videoElement && !currentVideoElement) {
-      currentVideoElement = videoElement;
-      console.log('Found new video element');
-      
-      if (overlayEnabled) {
-        injectOverlay(videoElement);
+    function renderSubtitleCue() {
+      if (customCues.length === 0) {
+        els.subtitleDisplay.style.display = 'none';
+        els.subtitleDisplay.textContent = '';
+        return;
       }
-    } else if (!videoElement && currentVideoElement) {
-      // No more videos found, remove overlay
-      removeOverlay();
-      currentVideoElement = null;
+      const t = (video.currentTime || 0) - subOffsetSeconds;
+      const active = customCues.filter((c) => t >= c.start && t <= c.end);
+      if (active.length > 0) {
+        els.subtitleDisplay.textContent = active.map((c) => c.text).join('\n');
+        els.subtitleDisplay.style.display = 'block';
+      } else {
+        els.subtitleDisplay.style.display = 'none';
+      }
+    }
+
+    function showControls() {
+      root.classList.add('vop-visible');
+      clearTimeout(hideTimer);
+      if (settings.autoHideControls && !video.paused && !video.ended && !isSeeking) {
+        hideTimer = setTimeout(() => {
+          root.classList.remove('vop-visible');
+          closeAllPopovers();
+        }, 2500);
+      }
+    }
+
+    function flashPulse(iconSvg) {
+      els.pulse.innerHTML = iconSvg;
+      els.pulse.classList.remove('animate');
+      void els.pulse.offsetWidth;
+      els.pulse.classList.add('animate');
+    }
+
+    function syncUI() {
+      const isPaused = video.paused || video.ended;
+      els.playBtn.innerHTML = isPaused ? ICONS.play : ICONS.pause;
+      els.centerPlay.style.display = isPaused ? 'flex' : 'none';
+      root.classList.toggle('vop-paused', isPaused);
+
+      const duration = video.duration;
+      const current = video.currentTime || 0;
+      const pct = Number.isFinite(duration) && duration > 0 ? Math.min(100, Math.max(0, (current / duration) * 100)) : 0;
+
+      if (!isSeeking) {
+        els.progressFilled.style.width = `${pct}%`;
+        els.progressThumb.style.left = `${pct}%`;
+      }
+
+      if (Number.isFinite(duration) && duration > 0 && video.buffered && video.buffered.length > 0) {
+        const bufferedEnd = video.buffered.end(video.buffered.length - 1);
+        const bufPct = Math.min(100, Math.max(0, (bufferedEnd / duration) * 100));
+        els.progressBuffered.style.width = `${bufPct}%`;
+      }
+
+      els.time.textContent = `${formatTime(current)} / ${formatTime(duration)}`;
+      renderSubtitleCue();
+
+      const muted = video.muted || video.volume === 0;
+      els.muteBtn.innerHTML = muted ? ICONS.volumeMute : ICONS.volumeHigh;
+      els.volumeSlider.value = muted ? '0' : String(video.volume);
+
+      els.speedBtn.textContent = `${video.playbackRate}x`;
+      els.speedMenu.querySelectorAll('.vop-speed-option').forEach((opt) => {
+        opt.classList.toggle('active', parseFloat(opt.dataset.speed) === video.playbackRate);
+      });
+
+      els.loopBtn.classList.toggle('active', Boolean(video.loop));
+      els.fsBtn.innerHTML = document.fullscreenElement ? ICONS.fullscreenExit : ICONS.fullscreen;
+
+      const res = getResolutionLabel(video);
+      if (res) {
+        els.badge.textContent = res;
+        els.badge.style.display = 'inline-flex';
+        if (els.qualityBtn.textContent === 'HD') {
+          els.qualityBtn.textContent = res;
+        }
+      }
+
+      if (settings.preload5Min && Number.isFinite(duration) && duration > 0) {
+        const ahead = Math.min(PRELOAD_AHEAD_SECONDS, getBufferedAheadSeconds(video));
+        els.bufferPill.style.display = 'inline-flex';
+        els.bufferPill.textContent = ahead >= PRELOAD_AHEAD_SECONDS - 2
+          ? '⚡ 5m+ Buffered'
+          : `⚡ +${formatTime(ahead)} / 5:00`;
+      } else {
+        els.bufferPill.style.display = 'none';
+      }
+
+      if (isPaused) {
+        root.classList.add('vop-visible');
+        clearTimeout(hideTimer);
+      }
+    }
+
+    function syncPosition() {
+      if (!video.isConnected || !settings.overlayEnabled) return;
+
+      if (activeFullscreenVideo === video && document.fullscreenElement) {
+        root.style.display = 'flex';
+        root.style.top = '0px';
+        root.style.left = '0px';
+        root.style.width = '100vw';
+        root.style.height = '100vh';
+        root.style.zIndex = '2147483647';
+        root.style.borderRadius = '0px';
+        return;
+      }
+
+      const style = window.getComputedStyle(video);
+      if (style.display === 'none' || style.visibility === 'hidden') {
+        root.style.display = 'none';
+        return;
+      }
+
+      const rect = video.getBoundingClientRect();
+      const offscreen =
+        rect.width < 40 ||
+        rect.height < 40 ||
+        rect.bottom <= 0 ||
+        rect.top >= window.innerHeight ||
+        rect.right <= 0 ||
+        rect.left >= window.innerWidth;
+
+      if (offscreen) {
+        root.style.display = 'none';
+        return;
+      }
+
+      root.style.display = 'flex';
+      root.style.top = `${rect.top}px`;
+      root.style.left = `${rect.left}px`;
+      root.style.width = `${rect.width}px`;
+      root.style.height = `${rect.height}px`;
+      root.style.zIndex = String(settings.zIndex || 2147483647);
+
+      const borderRadius = style.borderRadius;
+      root.style.borderRadius = borderRadius && borderRadius !== '0px' ? borderRadius : '0px';
+    }
+
+    // Stop click propagation from control bars so clicking controls doesn't trigger video surface click
+    [root.querySelector('.vop-top-bar'), root.querySelector('.vop-bottom-bar')].forEach((bar) => {
+      bar.addEventListener('click', (e) => e.stopPropagation());
+      bar.addEventListener('dblclick', (e) => e.stopPropagation());
+    });
+
+    // Click on overlay surface toggles play/pause
+    root.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeAllPopovers();
+      const willPlay = video.paused || video.ended;
+      safeTogglePlay(video);
+      flashPulse(willPlay ? ICONS.play : ICONS.pause);
+      showControls();
+    });
+
+    root.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      toggleFullscreen(video);
+    });
+
+    root.addEventListener('mousemove', showControls);
+    root.addEventListener('mouseenter', showControls);
+    root.addEventListener('mouseleave', () => {
+      if (settings.autoHideControls && !video.paused && !video.ended && !isSeeking) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => {
+          root.classList.remove('vop-visible');
+          closeAllPopovers();
+        }, 500);
+      }
+    });
+
+    els.centerPlay.addEventListener('click', (e) => {
+      e.stopPropagation();
+      safeTogglePlay(video);
+      showControls();
+    });
+
+    els.playBtn.addEventListener('click', () => {
+      safeTogglePlay(video);
+      showControls();
+    });
+
+    els.rewBtn.addEventListener('click', () => {
+      video.currentTime = Math.max(0, (video.currentTime || 0) - 10);
+      showControls();
+    });
+
+    els.fwdBtn.addEventListener('click', () => {
+      const max = Number.isFinite(video.duration) ? video.duration : Infinity;
+      video.currentTime = Math.min(max, (video.currentTime || 0) + 10);
+      showControls();
+    });
+
+    els.muteBtn.addEventListener('click', () => {
+      video.muted = !video.muted;
+      if (!video.muted && video.volume === 0) {
+        video.volume = 0.5;
+      }
+      showControls();
+    });
+
+    els.volumeSlider.addEventListener('input', () => {
+      const val = parseFloat(els.volumeSlider.value);
+      video.volume = val;
+      video.muted = val === 0;
+      showControls();
+    });
+
+    els.speedBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !els.speedMenu.classList.contains('open');
+      closeAllPopovers();
+      if (willOpen) els.speedMenu.classList.add('open');
+      showControls();
+    });
+
+    // Zoom controls
+    els.zoomBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !els.zoomMenu.classList.contains('open');
+      closeAllPopovers();
+      if (willOpen) els.zoomMenu.classList.add('open');
+      showControls();
+    });
+
+    els.zoomMenu.querySelectorAll('.vop-menu-item').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        applyZoom(parseFloat(btn.dataset.zoom), btn.dataset.fit);
+        showControls();
+      });
+    });
+
+    els.zoomOut.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyZoom(currentZoom - 0.1, currentFit);
+    });
+
+    els.zoomIn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyZoom(currentZoom + 0.1, currentFit);
+    });
+
+    // Quality selector
+    els.qualityBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !els.qualityMenu.classList.contains('open');
+      closeAllPopovers();
+      if (willOpen) {
+        renderQualityMenu();
+        els.qualityMenu.classList.add('open');
+      }
+      showControls();
+    });
+
+    // Subtitles (Native + OpenSubtitles + Local SRT/VTT)
+    els.ccBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !els.ccMenu.classList.contains('open');
+      closeAllPopovers();
+      if (willOpen) {
+        renderNativeTracks();
+        if (!els.osQuery.value) {
+          els.osQuery.value = getVideoTitle(video);
+        }
+        chrome.storage.local.get(['openSubtitlesApiKey'], (res) => {
+          if (res && res.openSubtitlesApiKey) {
+            els.osKeyRow.style.display = 'none';
+          }
+        });
+        els.ccMenu.classList.add('open');
+      }
+      showControls();
+    });
+
+    els.osSaveKeyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const key = els.osKeyInput.value.trim();
+      if (!key) return;
+      chrome.storage.local.set({ openSubtitlesApiKey: key }, () => {
+        els.osStatus.textContent = 'API key saved!';
+        els.osKeyRow.style.display = 'none';
+      });
+    });
+
+    function runOpenSubtitlesSearch() {
+      const query = els.osQuery.value.trim();
+      if (!query) {
+        els.osStatus.textContent = 'Enter a title to search.';
+        return;
+      }
+      els.osStatus.textContent = 'Searching OpenSubtitles...';
+      els.osResults.innerHTML = '';
+
+      chrome.runtime.sendMessage(
+        {
+          action: 'openSubtitlesSearch',
+          query,
+          language: els.osLang.value,
+          apiKey: els.osKeyInput.value.trim()
+        },
+        (response) => {
+          if (chrome.runtime.lastError || !response) {
+            els.osStatus.textContent = 'Extension background error.';
+            return;
+          }
+          if (response.error === 'API_KEY_REQUIRED') {
+            els.osKeyRow.style.display = 'flex';
+            els.osStatus.textContent = 'Enter your free OpenSubtitles API key above, or load a .srt/.vtt file below.';
+            return;
+          }
+          if (response.error) {
+            els.osStatus.textContent = response.error;
+            return;
+          }
+          const items = response.results || [];
+          if (items.length === 0) {
+            els.osStatus.textContent = 'No subtitles found.';
+            return;
+          }
+          els.osStatus.textContent = `Found ${items.length} results:`;
+          items.slice(0, 12).forEach((item) => {
+            const attrs = item.attributes || {};
+            const file = attrs.files && attrs.files[0];
+            if (!file || !file.file_id) return;
+
+            const row = document.createElement('div');
+            row.className = 'vop-cc-result-item';
+            const name = document.createElement('span');
+            name.className = 'vop-cc-result-name';
+            name.textContent = `[${(attrs.language || '?').toUpperCase()}] ${attrs.release || attrs.feature_details?.title || 'Subtitle'}`;
+            name.title = name.textContent;
+
+            const loadBtn = document.createElement('button');
+            loadBtn.type = 'button';
+            loadBtn.className = 'vop-mini-btn';
+            loadBtn.textContent = 'Load';
+            loadBtn.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              loadBtn.textContent = '...';
+              chrome.runtime.sendMessage(
+                { action: 'openSubtitlesDownload', fileId: file.file_id, apiKey: els.osKeyInput.value.trim() },
+                (dlRes) => {
+                  if (chrome.runtime.lastError || !dlRes || dlRes.error) {
+                    els.osStatus.textContent = (dlRes && dlRes.error) || 'Download failed';
+                    loadBtn.textContent = 'Load';
+                    return;
+                  }
+                  customCues = parseSubtitles(dlRes.text);
+                  Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
+                  renderSubtitleCue();
+                  els.ccBtn.classList.add('active');
+                  els.osStatus.textContent = `Loaded ${customCues.length} cues (${dlRes.fileName})`;
+                  loadBtn.textContent = 'Loaded';
+                }
+              );
+            });
+
+            row.appendChild(name);
+            row.appendChild(loadBtn);
+            els.osResults.appendChild(row);
+          });
+        }
+      );
+    }
+
+    els.osSearchBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      runOpenSubtitlesSearch();
+    });
+
+    els.osQuery.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runOpenSubtitlesSearch();
+      }
+    });
+
+    els.osKeyInput.addEventListener('keydown', (e) => e.stopPropagation());
+
+    els.localSubBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      els.localSubInput.click();
+    });
+
+    els.localSubInput.addEventListener('change', () => {
+      const file = els.localSubInput.files && els.localSubInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        customCues = parseSubtitles(String(reader.result || ''));
+        Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
+        renderSubtitleCue();
+        els.ccBtn.classList.add('active');
+        els.osStatus.textContent = `Loaded ${customCues.length} cues from ${file.name}`;
+      };
+      reader.readAsText(file);
+    });
+
+    els.subDelayMinus.addEventListener('click', (e) => {
+      e.stopPropagation();
+      subOffsetSeconds = Math.round((subOffsetSeconds - 0.5) * 10) / 10;
+      els.subOffset.textContent = `${subOffsetSeconds >= 0 ? '+' : ''}${subOffsetSeconds.toFixed(1)}s`;
+      renderSubtitleCue();
+    });
+
+    els.subDelayPlus.addEventListener('click', (e) => {
+      e.stopPropagation();
+      subOffsetSeconds = Math.round((subOffsetSeconds + 0.5) * 10) / 10;
+      els.subOffset.textContent = `${subOffsetSeconds >= 0 ? '+' : ''}${subOffsetSeconds.toFixed(1)}s`;
+      renderSubtitleCue();
+    });
+
+    els.speedMenu.querySelectorAll('.vop-speed-option').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        video.playbackRate = parseFloat(btn.dataset.speed);
+        els.speedMenu.classList.remove('open');
+        syncUI();
+        showControls();
+      });
+    });
+
+    els.loopBtn.addEventListener('click', () => {
+      video.loop = !video.loop;
+      syncUI();
+      showControls();
+    });
+
+    els.pipBtn.addEventListener('click', async () => {
+      try {
+        if (document.pictureInPictureElement === video) {
+          await document.exitPictureInPicture();
+        } else if (document.pictureInPictureEnabled) {
+          await video.requestPictureInPicture();
+        }
+      } catch (err) {
+        console.warn('[Video Overlay Player] PiP error:', err.message);
+      }
+    });
+
+    els.fsBtn.addEventListener('click', () => {
+      toggleFullscreen(video);
+    });
+
+    els.closeBtn.addEventListener('click', () => {
+      dismissedVideos.add(video);
+      removeOverlayForVideo(video);
+    });
+
+    // Progress bar seeking
+    function seekFromPointer(clientX) {
+      const rect = els.progressWrap.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      const pct = ratio * 100;
+      els.progressFilled.style.width = `${pct}%`;
+      els.progressThumb.style.left = `${pct}%`;
+
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        const targetTime = ratio * video.duration;
+        video.currentTime = targetTime;
+        els.time.textContent = `${formatTime(targetTime)} / ${formatTime(video.duration)}`;
+      }
+    }
+
+    els.progressWrap.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      isSeeking = true;
+      els.progressWrap.setPointerCapture(e.pointerId);
+      seekFromPointer(e.clientX);
+      showControls();
+    });
+
+    els.progressWrap.addEventListener('pointermove', (e) => {
+      const rect = els.progressWrap.getBoundingClientRect();
+      if (rect.width > 0 && Number.isFinite(video.duration) && video.duration > 0) {
+        const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+        els.progressTooltip.textContent = formatTime(ratio * video.duration);
+        els.progressTooltip.style.left = `${ratio * 100}%`;
+      }
+      if (isSeeking) {
+        seekFromPointer(e.clientX);
+      }
+    });
+
+    els.progressWrap.addEventListener('pointerup', (e) => {
+      if (!isSeeking) return;
+      isSeeking = false;
+      try {
+        els.progressWrap.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+      syncUI();
+      showControls();
+    });
+
+    // Keyboard shortcuts when overlay is focused
+    root.addEventListener('keydown', (e) => {
+      if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyK', 'KeyM', 'KeyF'].includes(e.code)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      switch (e.code) {
+        case 'Space':
+        case 'KeyK':
+          safeTogglePlay(video);
+          break;
+        case 'KeyM':
+          video.muted = !video.muted;
+          break;
+        case 'KeyF':
+          toggleFullscreen(video);
+          break;
+        case 'ArrowLeft':
+          video.currentTime = Math.max(0, (video.currentTime || 0) - 5);
+          break;
+        case 'ArrowRight':
+          video.currentTime = Math.min(video.duration || Infinity, (video.currentTime || 0) + 5);
+          break;
+        case 'ArrowUp':
+          video.muted = false;
+          video.volume = Math.min(1, video.volume + 0.1);
+          break;
+        case 'ArrowDown':
+          video.volume = Math.max(0, video.volume - 0.1);
+          break;
+      }
+      showControls();
+    });
+
+    // Video event listeners & 5-min lookahead prefetcher
+    const prefetcher = createBufferPrefetcher(video);
+    const onVideoEvent = () => {
+      syncUI();
+      prefetcher.schedule();
+    };
+    const onPlayEvent = () => {
+      syncUI();
+      showControls();
+      prefetcher.schedule();
+    };
+    const onSeeked = () => {
+      syncUI();
+      prefetcher.resetForSeek();
+    };
+    const events = ['play', 'pause', 'ended', 'timeupdate', 'progress', 'volumechange', 'ratechange', 'loadedmetadata', 'durationchange'];
+    events.forEach((evt) => {
+      video.addEventListener(evt, evt === 'play' ? onPlayEvent : onVideoEvent);
+    });
+    video.addEventListener('seeked', onSeeked);
+
+    // Keep native controls hidden even if site JS re-adds the controls attribute
+    const attrObserver = new MutationObserver(() => {
+      if (settings.overlayEnabled && settings.hideNativeControls && video.controls && !document.fullscreenElement) {
+        video.controls = false;
+        video.classList.add('vop-hide-native');
+      }
+    });
+    attrObserver.observe(video, { attributes: true, attributeFilter: ['controls'] });
+
+    const resizeObserver = new ResizeObserver(() => syncPosition());
+    resizeObserver.observe(video);
+
+    els.title.textContent = getVideoTitle(video);
+    applyNativeControlsPreference(video);
+    document.body.appendChild(root);
+    syncUI();
+    syncPosition();
+    prefetcher.schedule();
+
+    const instance = {
+      video,
+      root,
+      syncUI,
+      syncPosition,
+      destroy() {
+        clearTimeout(hideTimer);
+        prefetcher.destroy();
+        attrObserver.disconnect();
+        resizeObserver.disconnect();
+        video.removeEventListener('seeked', onSeeked);
+        events.forEach((evt) => {
+          video.removeEventListener(evt, evt === 'play' ? onPlayEvent : onVideoEvent);
+        });
+        video.style.transform = origTransform;
+        video.style.objectFit = origObjectFit;
+        restoreNativeControls(video);
+        root.remove();
+      }
+    };
+
+    overlays.set(video, instance);
+    startPositionSyncLoop();
+    return instance;
+  }
+
+  function toggleFullscreen(video) {
+    if (!document.fullscreenElement) {
+      activeFullscreenVideo = video;
+      video.classList.add('vop-fullscreen-video');
+      // Fullscreen documentElement so both the video and our .vop-overlay stay in the Top Layer
+      document.documentElement.requestFullscreen().catch(() => {
+        video.classList.remove('vop-fullscreen-video');
+        activeFullscreenVideo = null;
+        // Fallback to native video fullscreen if documentElement fullscreen is blocked
+        if (video.dataset.vopHadControls === '1') {
+          video.controls = true;
+        }
+        video.requestFullscreen().catch((err) => {
+          console.warn('[Video Overlay Player] Fullscreen error:', err.message);
+        });
+      });
+    } else {
+      document.exitFullscreen().catch(() => {});
     }
   }
 
-  // Initialize when DOM is ready
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && activeFullscreenVideo) {
+      activeFullscreenVideo.classList.remove('vop-fullscreen-video');
+      activeFullscreenVideo = null;
+    }
+    overlays.forEach((inst) => {
+      if (!document.fullscreenElement) {
+        applyNativeControlsPreference(inst.video);
+      }
+      inst.syncUI();
+      inst.syncPosition();
+    });
+  });
+
+  function removeOverlayForVideo(video) {
+    const inst = overlays.get(video);
+    if (inst) {
+      inst.destroy();
+      overlays.delete(video);
+    }
+    if (overlays.size === 0 && syncRafId !== null) {
+      cancelAnimationFrame(syncRafId);
+      syncRafId = null;
+    }
+  }
+
+  function removeAllOverlays() {
+    Array.from(overlays.keys()).forEach((video) => removeOverlayForVideo(video));
+  }
+
+  function startPositionSyncLoop() {
+    if (syncRafId !== null) return;
+    function tick() {
+      if (overlays.size === 0 || !settings.overlayEnabled) {
+        syncRafId = null;
+        return;
+      }
+      overlays.forEach((inst, video) => {
+        if (!video.isConnected) {
+          removeOverlayForVideo(video);
+        } else {
+          inst.syncPosition();
+        }
+      });
+      syncRafId = requestAnimationFrame(tick);
+    }
+    syncRafId = requestAnimationFrame(tick);
+  }
+
+  function findAllVideos(root = document) {
+    const found = [];
+    const seen = new Set();
+
+    function walk(node) {
+      if (!node || !node.querySelectorAll) return;
+      node.querySelectorAll('video').forEach((v) => {
+        if (!seen.has(v)) {
+          seen.add(v);
+          found.push(v);
+        }
+      });
+      node.querySelectorAll('*').forEach((el) => {
+        if (el.shadowRoot) {
+          walk(el.shadowRoot);
+        }
+      });
+    }
+
+    walk(root);
+    return found;
+  }
+
+  function reportFrameVideoCount(count) {
+    try {
+      chrome.runtime.sendMessage({ action: 'frameVideoCount', count }, () => {
+        void chrome.runtime.lastError;
+      });
+    } catch (_) {}
+  }
+
+  function scanForVideos() {
+    const videos = findAllVideos();
+    reportFrameVideoCount(videos.length);
+
+    if (!settings.overlayEnabled) {
+      removeAllOverlays();
+      return videos.length;
+    }
+
+    // Clean up disconnected overlays
+    overlays.forEach((_, video) => {
+      if (!video.isConnected) {
+        removeOverlayForVideo(video);
+      }
+    });
+
+    videos.forEach((video) => {
+      if (isVideoEligible(video)) {
+        const inst = createOverlayForVideo(video);
+        applyNativeControlsPreference(video);
+        inst.syncPosition();
+        inst.syncUI();
+      }
+    });
+
+    return videos.length;
+  }
+
+  function scheduleScan() {
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      if (settings.overlayEnabled) {
+        scanForVideos();
+      }
+    }, 250);
+  }
+
+  function loadSettingsAndInit() {
+    chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS), (result) => {
+      settings = { ...DEFAULT_SETTINGS, ...result };
+      if (settings.overlayEnabled) {
+        scanForVideos();
+      }
+    });
+  }
+
+  // React to storage updates from popup
+  chrome.storage.onChanged.addListener((changes, namespace) => {
+    if (namespace !== 'local') return;
+    let changed = false;
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (changes[key]) {
+        settings[key] = changes[key].newValue;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+
+    if (!settings.overlayEnabled) {
+      removeAllOverlays();
+    } else {
+      overlays.forEach((inst) => applyNativeControlsPreference(inst.video));
+      scanForVideos();
+    }
+  });
+
+  // React to direct messages from popup
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.action === 'toggleOverlay') {
+      settings.overlayEnabled = Boolean(message.newState);
+      if (settings.overlayEnabled) {
+        const count = scanForVideos();
+        sendResponse({ success: true, videoCount: count });
+      } else {
+        removeAllOverlays();
+        sendResponse({ success: true, videoCount: document.querySelectorAll('video').length });
+      }
+      return true;
+    }
+
+    if (message.action === 'removeOverlay') {
+      settings.overlayEnabled = false;
+      removeAllOverlays();
+      sendResponse({ success: true, videoCount: document.querySelectorAll('video').length });
+      return true;
+    }
+
+    if (message.action === 'updateSettings') {
+      loadSettingsAndInit();
+      sendResponse({ success: true });
+      return true;
+    }
+
+    if (message.action === 'rescanVideos') {
+      const count = scanForVideos();
+      sendResponse({ success: true, videoCount: count });
+      return true;
+    }
+
+    if (message.action === 'getStatus') {
+      sendResponse({
+        overlayEnabled: settings.overlayEnabled,
+        videoCount: document.querySelectorAll('video').length,
+        activeOverlays: overlays.size
+      });
+      return true;
+    }
+
+    return false;
+  });
+
+  // Ensure any video that starts playing or loads metadata gets overlaid immediately
+  ['play', 'playing', 'loadedmetadata', 'canplay'].forEach((evtName) => {
+    document.addEventListener(evtName, (e) => {
+      if (!settings.overlayEnabled) return;
+      const target = e.target;
+      if (target && target.tagName === 'VIDEO' && !dismissedVideos.has(target)) {
+        if (isVideoEligible(target)) {
+          createOverlayForVideo(target);
+        }
+        reportFrameVideoCount(findAllVideos().length);
+      }
+    }, true);
+  });
+
+  window.addEventListener('scroll', () => {
+    overlays.forEach((inst) => inst.syncPosition());
+  }, { passive: true, capture: true });
+
+  window.addEventListener('resize', () => {
+    overlays.forEach((inst) => inst.syncPosition());
+  }, { passive: true });
+
+  const observer = new MutationObserver(scheduleScan);
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', loadSettingsAndInit);
   } else {
-    init();
+    loadSettingsAndInit();
   }
-
 })();
