@@ -916,6 +916,7 @@
           </div>
 
           <div class="vop-controls-right">
+            <div class="vop-controls-pill">
             <div class="vop-menu-wrap vop-cc-wrap">
               <button class="vop-icon-btn vop-cc-btn" title="Subtitles &amp; OpenSubtitles" type="button">${ICONS.cc}</button>
               <div class="vop-popover vop-cc-popover">
@@ -1016,8 +1017,10 @@
               </div>
             </div>
 
+            <span class="vop-pill-divider" aria-hidden="true"></span>
+
             <div class="vop-menu-wrap vop-zoom-wrap">
-              <button class="vop-pill-btn vop-zoom-btn" title="Zoom / Aspect" type="button">100%</button>
+              <button class="vop-pill-btn vop-zoom-btn" title="Zoom / Aspect" type="button"><span class="vop-zoom-btn-label">100%</span><svg class="vop-pill-subicon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
               <div class="vop-popover vop-zoom-menu">
                 <div class="vop-popover-title">Video Zoom</div>
                 <button class="vop-menu-item active" data-zoom="1" data-fit="contain" type="button">Fit (100%)</button>
@@ -1033,16 +1036,21 @@
               </div>
             </div>
 
+            <span class="vop-pill-divider" aria-hidden="true"></span>
+
             <div class="vop-menu-wrap vop-quality-wrap">
-              <button class="vop-pill-btn vop-quality-btn" title="Video Quality" type="button">HD</button>
+              <button class="vop-pill-btn vop-quality-btn" title="Video Quality" type="button"><span class="vop-quality-btn-label">HD</span><svg class="vop-pill-subicon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
               <div class="vop-popover vop-quality-menu"></div>
             </div>
+
+            <span class="vop-pill-divider" aria-hidden="true"></span>
 
             <div class="vop-speed-wrap">
               <button class="vop-pill-btn vop-speed-btn" title="Playback Speed" type="button">1x</button>
               <div class="vop-speed-menu">
                 ${[0.5, 0.75, 1, 1.25, 1.5, 2].map(s => `<button class="vop-speed-option" data-speed="${s}" type="button">${s}x</button>`).join('')}
               </div>
+            </div>
             </div>
             <button class="vop-icon-btn vop-fs-btn" title="Fullscreen (F)" type="button">${ICONS.fullscreen}</button>
           </div>
@@ -1109,11 +1117,13 @@
       subPos: root.querySelector('.vop-sub-pos'),
       subColorDots: root.querySelectorAll('.vop-color-dot'),
       zoomBtn: root.querySelector('.vop-zoom-btn'),
+      zoomBtnLabel: root.querySelector('.vop-zoom-btn-label'),
       zoomMenu: root.querySelector('.vop-zoom-menu'),
       zoomVal: root.querySelector('.vop-zoom-val'),
       zoomOut: root.querySelector('.vop-zoom-out'),
       zoomIn: root.querySelector('.vop-zoom-in'),
       qualityBtn: root.querySelector('.vop-quality-btn'),
+      qualityBtnLabel: root.querySelector('.vop-quality-btn-label'),
       qualityMenu: root.querySelector('.vop-quality-menu'),
       speedWrap: root.querySelector('.vop-speed-wrap'),
       speedBtn: root.querySelector('.vop-speed-btn'),
@@ -1193,9 +1203,9 @@
       els.popoverElements.forEach((el) => {
         el.style.background = style.popoverBg;
       });
-      els.pillBtns.forEach((btn) => {
-        btn.style.background = style.pillBtnBg;
-      });
+      if (els.controlsPill) {
+        els.controlsPill.style.background = style.pillBtnBg;
+      }
 
       // Apply text color changes based on style
       els.topBar.querySelectorAll('.vop-title, .vop-badge').forEach(el => {
@@ -1441,7 +1451,7 @@
       }
       video.style.objectFit = currentFit === 'cover' ? 'cover' : (origObjectFit || 'contain');
       const label = currentFit === 'cover' && currentZoom === 1 ? 'Fill' : `${Math.round(currentZoom * 100)}%`;
-      els.zoomBtn.textContent = label;
+      els.zoomBtnLabel.textContent = label;
       els.zoomVal.textContent = `${Math.round(currentZoom * 100)}%`;
       els.zoomMenu.querySelectorAll('.vop-menu-item').forEach((item) => {
         const iz = parseFloat(item.dataset.zoom);
@@ -1538,7 +1548,7 @@
 
     async function renderQualityMenu() {
       const resLabel = selectedQualityLabel || getResolutionLabel(video) || 'Auto';
-      els.qualityBtn.textContent = resLabel;
+      els.qualityBtnLabel.textContent = resLabel;
       els.qualityMenu.innerHTML = '<div class="vop-popover-title">Quality</div><div class="vop-cc-status" style="padding:4px 6px;">Detecting qualities...</div>';
 
       const opts = await discoverQualityOptionsAsync(video);
@@ -1576,7 +1586,7 @@
             opt.element.click();
           }
           selectedQualityLabel = opt.label;
-          els.qualityBtn.textContent = opt.label;
+          els.qualityBtnLabel.textContent = opt.label;
           els.qualityMenu.querySelectorAll('.vop-menu-item').forEach((m) => m.classList.remove('active'));
           btn.classList.add('active');
           els.qualityMenu.classList.remove('open');
@@ -1909,8 +1919,8 @@
       if (res) {
         els.badge.textContent = res;
         els.badge.style.display = 'inline-flex';
-        if (els.qualityBtn.textContent === 'HD') {
-          els.qualityBtn.textContent = res;
+        if (els.qualityBtnLabel.textContent === 'HD') {
+          els.qualityBtnLabel.textContent = res;
         }
       }
 
