@@ -10,13 +10,17 @@
     themeMode: 'light',
     zIndex: 2147483647,
     ignoredDomains: [],
-    overlayStyle: 'modern'
+    overlayStyle: 'modern',
+    backwardSeekTime: 10,
+    forwardSeekTime: 10
   };
   var overlayToggle = document.getElementById('overlay-toggle');
   var statusText = document.getElementById('status-text');
   var scanCount = document.getElementById('scan-count');
   var themeToggle = document.getElementById('theme-toggle');
   var ignoreDomainButton = document.getElementById('ignore-domain-btn');
+  var fwdSeekInput = document.getElementById('fwd-seek-input');
+  var rewSeekInput = document.getElementById('rew-seek-input');
   var activeDomain = null;
   var ignoredDomains = [];
   var overlayStyle = 'modern';
@@ -135,6 +139,9 @@
       //toggleStyleCards(true);
     }
 
+    if (fwdSeekInput) fwdSeekInput.value = settings.forwardSeekTime;
+    if (rewSeekInput) rewSeekInput.value = settings.backwardSeekTime;
+
     var missingSettings = {};
     Object.keys(DEFAULT_SETTINGS).forEach(function(key) {
       if (result[key] === undefined) missingSettings[key] = DEFAULT_SETTINGS[key];
@@ -186,6 +193,18 @@
       renderIgnoreDomainButton();
     });
   });
+
+  if (fwdSeekInput) {
+    fwdSeekInput.addEventListener('change', function() {
+      saveSettings({ forwardSeekTime: Number(this.value) });
+    });
+  }
+
+  if (rewSeekInput) {
+    rewSeekInput.addEventListener('change', function() {
+      saveSettings({ backwardSeekTime: Number(this.value) });
+    });
+  }
 
   document.querySelectorAll('.chip[data-setting]').forEach(function(feature) {
     feature.addEventListener('click', function() {
@@ -248,8 +267,8 @@
           }
         });
       }, function() {
+        // Fallback on save error
         overlayStyle = previousStyle;
-        updateStyleButtons();
       });
     });
   });

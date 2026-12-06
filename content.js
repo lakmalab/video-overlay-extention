@@ -10,7 +10,9 @@
     preload5Min: true,
     ignoredDomains: [],
     zIndex: 2147483647,
-    overlayStyle: 'modern' // Options: 'modern', 'minimal', 'glass', 'dark'
+    overlayStyle: 'modern', // Options: 'modern', 'minimal', 'glass', 'dark'
+    backwardSeekTime: 10,
+    forwardSeekTime: 10
   };
 
   const PRELOAD_AHEAD_SECONDS = 300; // 5 minutes lookahead
@@ -2032,13 +2034,13 @@
     });
 
     els.rewBtn.addEventListener('click', () => {
-      video.currentTime = Math.max(0, (video.currentTime || 0) - 10);
+      video.currentTime = Math.max(0, (video.currentTime || 0) - settings.backwardSeekTime);
       showControls();
     });
 
     els.fwdBtn.addEventListener('click', () => {
       const max = Number.isFinite(video.duration) ? video.duration : Infinity;
-      video.currentTime = Math.min(max, (video.currentTime || 0) + 10);
+      video.currentTime = Math.min(max, (video.currentTime || 0) + settings.forwardSeekTime);
       showControls();
     });
 
