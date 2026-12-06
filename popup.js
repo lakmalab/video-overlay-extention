@@ -304,4 +304,14 @@
       });
     });
   });
+
+  var toggleBtn = document.getElementById('toggle-advanced-btn');
+  var advancedSettings = document.getElementById('advanced-settings');
+  if (toggleBtn && advancedSettings) {
+    toggleBtn.addEventListener('click', function() {
+      var isHidden = advancedSettings.style.display === 'none';
+      advancedSettings.style.display = isHidden ? 'block' : 'none';
+      toggleBtn.textContent = isHidden ? 'Hide Advanced Settings' : '⚙ Advanced Settings';
+    });
+  }
 })();

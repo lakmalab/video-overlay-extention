@@ -504,16 +504,18 @@
     </div>
   </div>
 
-  <span class="section-tag mono">Seek Settings</span>
-  <div class="layer-box">
-    <div style="display: flex; flex-direction: column; gap: 8px;">
-      <div style="display: flex; align-items: center; justify-content: space-between;">
-        <span style="font-size: 12px; font-weight: 600;">Forward Seek</span>
-        <input type="number" id="fwd-seek-input" class="style-dropdown" style="width: 80px; padding: 4px; font-size: 11px;" value="10">
-      </div>
-      <div style="display: flex; align-items: center; justify-content: space-between;">
-        <span style="font-size: 12px; font-weight: 600;">Backward Seek</span>
-        <input type="number" id="rew-seek-input" class="style-dropdown" style="width: 80px; padding: 4px; font-size: 11px;" value="10">
+  <div id="advanced-settings" style="display: none;">
+    <span class="section-tag mono">Seek Settings</span>
+    <div class="layer-box">
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 12px; font-weight: 600;">Forward Seek</span>
+          <input type="number" id="fwd-seek-input" class="style-dropdown" style="width: 80px; padding: 4px; font-size: 11px;" value="10">
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 12px; font-weight: 600;">Backward Seek</span>
+          <input type="number" id="rew-seek-input" class="style-dropdown" style="width: 80px; padding: 4px; font-size: 11px;" value="10">
+        </div>
       </div>
     </div>
   </div>
@@ -564,6 +566,7 @@
     </div>-->
   </div> 
 
+  <button type="button" id="toggle-advanced-btn" class="rescan-btn" style="margin-bottom: 8px; width: 100%; justify-content: center;">⚙ Advanced Settings</button>
   <div class="telemetry mono">
     <span id="status-text" class="tel-status">● READY // ACTIVE</span>
     <button type="button" id="ignore-domain-btn" class="mute-link" aria-pressed="false" disabled>Checking domain</button>
