@@ -2557,10 +2557,10 @@
           toggleFullscreen(video);
           break;
         case 'ArrowLeft':
-          video.currentTime = Math.max(0, (video.currentTime || 0) - 5);
+          video.currentTime = Math.max(0, (video.currentTime || 0) - settings.backwardSeekTime);
           break;
         case 'ArrowRight':
-          video.currentTime = Math.min(video.duration || Infinity, (video.currentTime || 0) + 5);
+          video.currentTime = Math.min(video.duration || Infinity, (video.currentTime || 0) + settings.forwardSeekTime);
           break;
         case 'ArrowUp':
           video.muted = false;
