@@ -1,535 +1,526 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<style>
-  :root {
-    color-scheme: light;
-    --bg: #f4f3ee;
-    --card: #ffffff;
-    --ink: #111111;
-    --muted: #5a5a55;
-    --accent: #ff4d1c;
-    --mint: #00c853;
-    --shadow: 3px 3px 0px #111111;
-    --shadow-sm: 2px 2px 0px #111111;
-  }
+  <meta charset="UTF-8">
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f3ee;
+      --card: #ffffff;
+      --ink: #111111;
+      --muted: #5a5a55;
+      --accent: #ff4d1c;
+      --mint: #00c853;
+      --shadow: 3px 3px 0px #111111;
+      --shadow-sm: 2px 2px 0px #111111;
+    }
 
-  [data-theme="dark"] {
-    color-scheme: dark;
-    --bg: #1a1a1a;
-    --card: #262626;
-    --ink: #f4f3ee;
-    --muted: #aaa9a1;
-    --shadow: 3px 3px 0px #000000;
-    --shadow-sm: 2px 2px 0px #000000;
-  }
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #1a1a1a;
+      --card: #262626;
+      --ink: #f4f3ee;
+      --muted: #aaa9a1;
+      --shadow: 3px 3px 0px #000000;
+      --shadow-sm: 2px 2px 0px #000000;
+    }
 
-  * {
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-    font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
 
-  .header-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
 
-  .theme-toggle {
-    width: 27px;
-    height: 27px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #242424;
-    color: #ffffff;
-    border: 1px solid #444;
-    border-radius: 5px;
-    font-size: 15px;
-    cursor: pointer;
-  }
+    .theme-toggle {
+      width: 27px;
+      height: 27px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #242424;
+      color: #ffffff;
+      border: 1px solid #444;
+      border-radius: 5px;
+      font-size: 15px;
+      cursor: pointer;
+    }
 
-  body {
-    width: 340px;
-    background: var(--bg);
-    color: var(--ink);
-    padding: 14px;
-    user-select: none;
-  }
+    body {
+      width: 340px;
+      background: var(--bg);
+      color: var(--ink);
+      padding: 14px;
+      user-select: none;
+    }
 
-  .mono {
-    font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
-  }
+    .mono {
+      font-family: "JetBrains Mono", "SF Mono", Consolas, monospace;
+    }
 
-  .top-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--ink);
-    color: var(--bg);
-    padding: 10px 12px;
-    border-radius: 8px;
-    margin-bottom: 12px;
-  }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--ink);
+      color: var(--bg);
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+    }
 
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-  }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
 
-  .brand-mark {
-    width: 24px;
-    height: 24px;
-    background: var(--accent);
-    border-radius: 5px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      background: var(--accent);
+      border-radius: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
 
-  .brand-name {
-    font-weight: 800;
-    font-size: 14px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
+    .brand-name {
+      font-weight: 800;
+      font-size: 14px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
 
-  .rescan-btn {
-    background: #242424;
-    color: #ffffff;
-    border: 1px solid #444;
-    border-radius: 5px;
-    padding: 4px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    transition: background 0.1s;
-  }
+    .rescan-btn {
+      background: #242424;
+      color: #ffffff;
+      border: 1px solid #444;
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.1s;
+    }
 
-  .rescan-btn:hover {
-    background: var(--accent);
-    border-color: var(--accent);
-  }
+    .rescan-btn:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
 
-  .power-box {
-    background: var(--card);
-    border: 1.5px solid var(--ink);
-    border-radius: 8px;
-    box-shadow: var(--shadow);
-    padding: 12px 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 12px;
-  }
+    .power-box {
+      background: var(--card);
+      border: 1.5px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
 
-  .power-left {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
+    .power-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
 
-  .led {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--mint);
-    border: 1.5px solid var(--ink);
-  }
+    .led {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--mint);
+      border: 1.5px solid var(--ink);
+    }
 
-  .power-title {
-    font-size: 13.5px;
-    font-weight: 700;
-  }
+    .power-title {
+      font-size: 13.5px;
+      font-weight: 700;
+    }
 
-  .power-sub {
-    font-size: 11px;
-    color: var(--muted);
-  }
+    .power-sub {
+      font-size: 11px;
+      color: var(--muted);
+    }
 
-  .rocker {
-    position: relative;
-    width: 44px;
-    height: 24px;
-    cursor: pointer;
-  }
+    .rocker {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      cursor: pointer;
+    }
 
-  .rocker input {
-    position: absolute;
-    opacity: 0;
-    width: 1px;
-    height: 1px;
-  }
+    .rocker input {
+      position: absolute;
+      opacity: 0;
+      width: 1px;
+      height: 1px;
+    }
 
-  .rocker-track {
-    position: absolute;
-    inset: 0;
-    background: #dcdad3;
-    border: 1.5px solid var(--ink);
-    border-radius: 5px;
-    transition: 0.15s;
-  }
+    .rocker-track {
+      position: absolute;
+      inset: 0;
+      background: #dcdad3;
+      border: 1.5px solid var(--ink);
+      border-radius: 5px;
+      transition: 0.15s;
+    }
 
-  .rocker-knob {
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 17px;
-    height: 17px;
-    background: #ffffff;
-    border: 1.5px solid var(--ink);
-    border-radius: 3px;
-    transition: 0.15s;
-  }
+    .rocker-knob {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 17px;
+      height: 17px;
+      background: #ffffff;
+      border: 1.5px solid var(--ink);
+      border-radius: 3px;
+      transition: 0.15s;
+    }
 
-  input:checked + .rocker-track {
-    background: var(--accent);
-  }
+    input:checked+.rocker-track {
+      background: var(--accent);
+    }
 
-  input:checked + .rocker-track .rocker-knob {
-    transform: translateX(19px);
-  }
+    input:checked+.rocker-track .rocker-knob {
+      transform: translateX(19px);
+    }
 
-  input:focus-visible + .rocker-track,
-  .chip:focus-visible,
-  .dial-btn:focus-visible,
-  .rescan-btn:focus-visible,
-  .theme-toggle:focus-visible,
-  .mute-link:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
+    input:focus-visible+.rocker-track,
+    .chip:focus-visible,
+    .dial-btn:focus-visible,
+    .rescan-btn:focus-visible,
+    .theme-toggle:focus-visible,
+    .mute-link:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
 
-  .section-tag {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--muted);
-    margin-bottom: 6px;
-    display: block;
-  }
+    .section-tag {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: block;
+    }
 
-  .chip-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-bottom: 12px;
-  }
+    .chip-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
 
-  .chip {
-    width: 100%;
-    color: var(--ink);
-    text-align: left;
-    background: var(--card);
-    border: 1.5px solid var(--ink);
-    border-radius: 7px;
-    padding: 9px 10px;
-    cursor: pointer;
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 6px;
-    transition: transform 0.08s, box-shadow 0.08s, background 0.12s;
-  }
+    .chip {
+      width: 100%;
+      color: var(--ink);
+      text-align: left;
+      background: var(--card);
+      border: 1.5px solid var(--ink);
+      border-radius: 7px;
+      padding: 9px 10px;
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+      transition: transform 0.08s, box-shadow 0.08s, background 0.12s;
+    }
 
-  .chip:active {
-    transform: translate(2px, 2px);
-    box-shadow: 0px 0px 0px var(--ink);
-  }
+    .chip:active {
+      transform: translate(2px, 2px);
+      box-shadow: 0px 0px 0px var(--ink);
+    }
 
-  .chip.active {
-    background: #fff4f0;
-  }
+    .chip.active {
+      background: #fff4f0;
+    }
 
-  [data-theme="dark"] .chip.active {
-    background: #3a2823;
-  }
+    [data-theme="dark"] .chip.active {
+      background: #3a2823;
+    }
 
-  .chip-label {
-    display: block;
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.2;
-  }
+    .chip-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
 
-  .chip-hint {
-    display: block;
-    font-size: 10.5px;
-    color: var(--muted);
-    margin-top: 2px;
-  }
+    .chip-hint {
+      display: block;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
 
-  .check-box {
-    width: 16px;
-    height: 16px;
-    border: 1.5px solid var(--ink);
-    border-radius: 4px;
-    background: var(--card);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    margin-top: 1px;
-  }
+    .check-box {
+      width: 16px;
+      height: 16px;
+      border: 1.5px solid var(--ink);
+      border-radius: 4px;
+      background: var(--card);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
 
-  .chip.active .check-box {
-    background: var(--ink);
-    color: #fff;
-  }
+    .chip.active .check-box {
+      background: var(--ink);
+      color: #fff;
+    }
 
-  .layer-box {
-    background: var(--card);
-    border: 1.5px solid var(--ink);
-    border-radius: 8px;
-    box-shadow: var(--shadow);
-    padding: 10px 12px;
-    margin-bottom: 12px;
-  }
+    .layer-box {
+      background: var(--card);
+      border: 1.5px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: var(--shadow);
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
 
-  .layer-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 8px;
-  }
+    .layer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
 
-  .layer-head span:first-child {
-    font-size: 12px;
-    font-weight: 700;
-  }
+    .layer-head span:first-child {
+      font-size: 12px;
+      font-weight: 700;
+    }
 
-  .z-badge {
-    font-size: 10.5px;
-    background: var(--bg);
-    border: 1px solid var(--ink);
-    padding: 1px 6px;
-    border-radius: 4px;
-  }
+    .z-badge {
+      font-size: 10.5px;
+      background: var(--bg);
+      border: 1px solid var(--ink);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
 
-  .dial-row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-  }
+    .dial-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
 
-  .dial-btn {
-    border: 1.5px solid var(--ink);
-    background: var(--bg);
-    color: var(--ink);
-    font-size: 11px;
-    font-weight: 700;
-    padding: 6px 0;
-    border-radius: 5px;
-    cursor: pointer;
-    transition: background 0.1s;
-  }
+    .dial-btn {
+      border: 1.5px solid var(--ink);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 6px 0;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: background 0.1s;
+    }
 
-  .dial-btn.active {
-    background: var(--ink);
-    color: var(--bg);
-  }
+    .dial-btn.active {
+      background: var(--ink);
+      color: var(--bg);
+    }
 
-  .telemetry {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    padding-top: 2px;
-  }
+    .telemetry {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      padding-top: 2px;
+    }
 
-  .tel-status {
-    font-weight: 600;
-  }
+    .tel-status {
+      font-weight: 600;
+    }
 
-  .mute-link {
-    background: none;
-    border: none;
-    color: var(--ink);
-    font-weight: 700;
-    font-size: 11px;
-    text-decoration: underline;
-    cursor: pointer;
-  }
+    .mute-link {
+      background: none;
+      border: none;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 11px;
+      text-decoration: underline;
+      cursor: pointer;
+    }
 
-  .mute-link:hover {
-    color: var(--accent);
-  }
+    .mute-link:hover {
+      color: var(--accent);
+    }
 
-  .mute-link:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
+    .mute-link:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
 
-  /* Style dropdown styling */
-  .style-dropdown {
-    appearance: none;
-    -webkit-appearance: none;
-    -moz-appearance: none;
-    width: 100%;
-    padding: 8px 32px 8px 10px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--ink);
-    background: var(--bg);
-    border: 1.5px solid var(--ink);
-    border-radius: 7px;
-    cursor: pointer;
-    box-shadow: var(--shadow-sm);
-    transition: all 0.12s ease;
-    outline: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'%3E%3Cpath fill='%23111111' d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 8px center;
-    background-size: 12px;
-  }
+    /* Style dropdown styling */
+    .style-dropdown {
+      appearance: none;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      width: 100%;
+      padding: 8px 32px 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1.5px solid var(--ink);
+      border-radius: 7px;
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.12s ease;
+      outline: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'%3E%3Cpath fill='%23111111' d='M8 11L3 6h10l-5 5z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 8px center;
+      background-size: 12px;
+    }
 
-  .style-dropdown:hover {
-    background: var(--card);
-    border-color: var(--accent);
-  }
+    .style-dropdown:hover {
+      background: var(--card);
+      border-color: var(--accent);
+    }
 
-  .style-dropdown:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px rgba(255, 77, 28, 0.15);
-  }
+    .style-dropdown:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(255, 77, 28, 0.15);
+    }
 
-  [data-theme="dark"] .style-dropdown {
-    color: #f4f3ee;
-  }
+    [data-theme="dark"] .style-dropdown {
+      color: #f4f3ee;
+    }
 
-  [data-theme="dark"] .style-dropdown:hover {
-    background: var(--card);
-  }
+    [data-theme="dark"] .style-dropdown:hover {
+      background: var(--card);
+    }
 
-  /* Style cards container */
-  .style-cards {
-    margin-top: 8px;
-    transition: opacity 0.2s ease, max-height 0.3s ease;
-    overflow: hidden;
-  }
+    /* Style cards container */
+    .style-cards {
+      margin-top: 8px;
+      transition: opacity 0.2s ease, max-height 0.3s ease;
+      overflow: hidden;
+    }
 
-  .style-cards.hidden {
-    display: none;
-  }
-</style>
+    .style-cards.hidden {
+      display: none;
+    }
+  </style>
 </head>
+
 <body>
   <div class="top-bar">
     <div class="brand">
       <div class="brand-mark">
         <svg width="14" height="14" viewBox="0 0 128 128" fill="none" aria-hidden="true">
-          <rect x="14" y="14" width="100" height="100" rx="22" stroke="white" stroke-width="14"/>
-          <line x1="14" y1="48" x2="114" y2="48" stroke="white" stroke-width="12"/>
+          <rect x="14" y="14" width="100" height="100" rx="22" stroke="white" stroke-width="14" />
+          <line x1="14" y1="48" x2="114" y2="48" stroke="white" stroke-width="12" />
         </svg>
       </div>
       <span class="brand-name">TopFrame</span>
     </div>
 
     <div class="header-actions">
-      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">☾</button>
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false"
+        title="Switch to dark mode">☾</button>
       <button type="button" id="rescan-btn" class="rescan-btn mono" title="Scan DOM for HTML5 videos">
         <span id="scan-count">0 VID</span>
         <span aria-hidden="true">↻</span>
       </button>
     </div>
   </div>
-
-  <div class="power-box">
-    <div class="power-left">
-      <div class="led"></div>
-      <div>
-        <div class="power-title">Overlay Engine</div>
-        <div class="power-sub">Inject custom video UI</div>
+  <div id="basic-settings">
+    <div class="power-box">
+      <div class="power-left">
+        <div class="led"></div>
+        <div>
+          <div class="power-title">Overlay Engine</div>
+          <div class="power-sub">Inject custom video UI</div>
+        </div>
       </div>
+      <label class="rocker" aria-label="Enable overlay engine">
+        <input type="checkbox" id="overlay-toggle" checked>
+        <span class="rocker-track"><span class="rocker-knob"></span></span>
+      </label>
     </div>
-    <label class="rocker" aria-label="Enable overlay engine">
-      <input type="checkbox" id="overlay-toggle" checked>
-      <span class="rocker-track"><span class="rocker-knob"></span></span>
-    </label>
-  </div>
 
-  <span class="section-tag mono">Behavior Modules</span>
-  <div class="chip-grid">
-    <button type="button" class="chip active" data-setting="autoEnable" aria-pressed="true">
-      <span>
-        <span class="chip-label">Auto-Attach</span>
-        <span class="chip-hint">Run on load</span>
-      </span>
-      <span class="check-box mono" aria-hidden="true">✓</span>
-    </button>
+    <span class="section-tag mono">Behavior Modules</span>
+    <div class="chip-grid">
+      <button type="button" class="chip active" data-setting="autoEnable" aria-pressed="true">
+        <span>
+          <span class="chip-label">Auto-Attach</span>
+          <span class="chip-hint">Run on load</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true">✓</span>
+      </button>
 
-    <button type="button" class="chip active" data-setting="hideNativeControls" aria-pressed="true">
-      <span>
-        <span class="chip-label">Strip Native</span>
-        <span class="chip-hint">Hide default bar</span>
-      </span>
-      <span class="check-box mono" aria-hidden="true">✓</span>
-    </button>
+      <button type="button" class="chip active" data-setting="hideNativeControls" aria-pressed="true">
+        <span>
+          <span class="chip-label">Strip Native</span>
+          <span class="chip-hint">Hide default bar</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true">✓</span>
+      </button>
 
-    <button type="button" class="chip active" data-setting="autoHideControls" aria-pressed="true">
-      <span>
-        <span class="chip-label">Idle Fade</span>
-        <span class="chip-hint">Auto-hide HUD</span>
-      </span>
-      <span class="check-box mono" aria-hidden="true">✓</span>
-    </button>
+      <button type="button" class="chip active" data-setting="autoHideControls" aria-pressed="true">
+        <span>
+          <span class="chip-label">Idle Fade</span>
+          <span class="chip-hint">Auto-hide HUD</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true">✓</span>
+      </button>
 
-    <button type="button" class="chip active" data-setting="preload5Min" aria-pressed="true">
-      <span>
-        <span class="chip-label">5m Buffer</span>
-        <span class="chip-hint">Preload ahead</span>
-      </span>
-      <span class="check-box mono" aria-hidden="true">✓</span>
-    </button>
-  </div>
-
-  <div class="layer-box">
-    <div class="layer-head">
-      <span>Layer Priority</span>
-      <span id="zindex-title" class="z-badge mono">z: 2147483647</span>
+      <button type="button" class="chip active" data-setting="preload5Min" aria-pressed="true">
+        <span>
+          <span class="chip-label">5m Buffer</span>
+          <span class="chip-hint">Preload ahead</span>
+        </span>
+        <span class="check-box mono" aria-hidden="true">✓</span>
+      </button>
     </div>
-    <div class="dial-row">
-      <button type="button" class="dial-btn" data-z-index="100" aria-pressed="false">Normal</button>
-      <button type="button" class="dial-btn" data-z-index="9999" aria-pressed="false">Elevated</button>
-      <button type="button" class="dial-btn active" data-z-index="2147483647" aria-pressed="true">Max Top</button>
-    </div>
-  </div>
 
-  <div id="advanced-settings" style="display: none;">
-    <span class="section-tag mono">Seek Settings</span>
     <div class="layer-box">
-      <div style="display: flex; flex-direction: column; gap: 8px;">
-        <div style="display: flex; align-items: center; justify-content: space-between;">
-          <span style="font-size: 12px; font-weight: 600;">Forward Seek</span>
-          <input type="number" id="fwd-seek-input" class="style-dropdown" style="width: 80px; padding: 4px; font-size: 11px;" value="10">
-        </div>
-        <div style="display: flex; align-items: center; justify-content: space-between;">
-          <span style="font-size: 12px; font-weight: 600;">Backward Seek</span>
-          <input type="number" id="rew-seek-input" class="style-dropdown" style="width: 80px; padding: 4px; font-size: 11px;" value="10">
-        </div>
+      <div class="layer-head">
+        <span>Layer Priority</span>
+        <span id="zindex-title" class="z-badge mono">z: 2147483647</span>
+      </div>
+      <div class="dial-row">
+        <button type="button" class="dial-btn" data-z-index="100" aria-pressed="false">Normal</button>
+        <button type="button" class="dial-btn" data-z-index="9999" aria-pressed="false">Elevated</button>
+        <button type="button" class="dial-btn active" data-z-index="2147483647" aria-pressed="true">Max Top</button>
       </div>
     </div>
-  </div>
 
-  <div class="layer-box">
-    <div class="layer-head">
-      <span>Overlay Style</span>
-      <select id="overlay-style-select" class="style-dropdown">
-        <option value="modern">Modern - Gradients & blur</option>
-        <option value="minimal">Minimal - Top seek, compact controls</option>
-        <option value="glass">Glass - Floating glass control dock</option>
-        <option value="dark">Dark - Theater-style control panel</option>
-      </select>
+
+    <div class="layer-box">
+      <div class="layer-head">
+        <span>Overlay Style</span>
+        <select id="overlay-style-select" class="style-dropdown">
+          <option value="modern">Modern - Gradients & blur</option>
+          <option value="minimal">Minimal - Top seek, compact controls</option>
+          <option value="glass">Glass - Floating glass control dock</option>
+          <option value="dark">Dark - Theater-style control panel</option>
+        </select>
+      </div>
     </div>
+
+
     <!-- Style cards (hidden by default)
     <div id="style-cards-container" class="chip-grid style-cards" style="display: none;">
       <button type="button" class="chip active" data-style="modern" aria-pressed="true">
@@ -564,14 +555,33 @@
         <span class="check-box mono" aria-hidden="true"></span>
       </button>
     </div>-->
-  </div> 
-
-  <button type="button" id="toggle-advanced-btn" class="rescan-btn" style="margin-bottom: 8px; width: 100%; justify-content: center;">⚙ Advanced Settings</button>
+  </div>
+  <div id="advanced-settings" style="display: none;">
+    <span class="section-tag mono">Seek Settings</span>
+    <div class="layer-box">
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 12px; font-weight: 600;">Forward Seek</span>
+          <input type="number" id="fwd-seek-input" class="style-dropdown"
+            style="width: 80px; padding: 4px; font-size: 11px;" value="10">
+        </div>
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <span style="font-size: 12px; font-weight: 600;">Backward Seek</span>
+          <input type="number" id="rew-seek-input" class="style-dropdown"
+            style="width: 80px; padding: 4px; font-size: 11px;" value="10">
+        </div>
+      </div>
+    </div>
+  </div>
+  <button type="button" id="toggle-advanced-btn" class="rescan-btn"
+    style="margin-bottom: 8px; width: 100%; justify-content: center;">⚙ Advanced Settings</button>
   <div class="telemetry mono">
     <span id="status-text" class="tel-status">● READY // ACTIVE</span>
-    <button type="button" id="ignore-domain-btn" class="mute-link" aria-pressed="false" disabled>Checking domain</button>
+    <button type="button" id="ignore-domain-btn" class="mute-link" aria-pressed="false" disabled>Checking
+      domain</button>
   </div>
 
-<script src="popup.js"></script>
+  <script src="popup.js"></script>
 </body>
+
 </html>
