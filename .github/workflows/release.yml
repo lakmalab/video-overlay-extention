@@ -1,0 +1,66 @@
+name: Create Release on Dev to Master Push
+
+on:
+  push:
+    branches:
+      - dev
+    paths-ignore:
+      - '**/.gitignore'
+      - '**/README.md'
+      - '**/CHANGES.md'
+      - '**/DESIGN_UPDATE.md'
+      - '**/FIXES_APPLIED.md'
+      - '**/COMPLETE_SUMMARY.md'
+      - '**/QUICKSTART.md'
+      - '**/TROUBLESHOOTING.md'
+      - '**/*.md'
+
+jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get latest version from manifest.json
+        id: get_version
+        run: |
+          VERSION=$(grep '"version"' manifest.json | sed 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Version found: $VERSION"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: v${{ steps.get_version.outputs.version }}
+          name: Release v${{ steps.get_version.outputs.version }}
+          body: |
+            ## TopFrame Extension Release
+
+            **Version:** ${{ steps.get_version.outputs.version }}
+            
+            ### What's New?
+            
+            Please see the [CHANGES.md](./CHANGES.md) file for detailed release notes.
+            
+            ### Installation
+            
+            1. Go to your Chrome/Edge browser extensions page (`chrome://extensions`)
+            2. Enable "Developer mode"
+            3. Click "Load unpacked extension"
+            4. Select the `video-overlay-extension` folder
+            5. Your extension is now ready to use!
+
+            ### Features
+            
+            - Overlay custom video player on detected video players
+            - Multiple style options (Modern, Minimal, Glass, Dark)
+            - Layer priority controls
+            - Customizable overlay behavior
+
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
