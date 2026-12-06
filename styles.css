@@ -878,6 +878,19 @@ video.vop-native-cue-style.vop-native-pos-high::-webkit-media-text-track-contain
   transition: bottom 0.22s ease;
 }
 
+/* Hide original site DOM subtitle text while mirroring or rendering custom cues */
+.vop-mirrored-site-subtitle {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+video.vop-hide-native-cues::-webkit-media-text-track-container,
+video.vop-hide-native-cues::cue {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
 /* Subtitle style controls */
 .vop-cc-style-grid {
   display: grid;

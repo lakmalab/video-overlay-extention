@@ -210,6 +210,50 @@
     return false;
   }
 
+  function findSiteSubtitleElements(video) {
+    const videoRect = video.getBoundingClientRect();
+    if (videoRect.width < 40 || videoRect.height < 40) return [];
+
+    const inIframe = window.self !== window.top;
+    const containers = [];
+    let curr = video.parentElement;
+    let depth = 0;
+    while (curr && depth < 16) {
+      containers.push(curr);
+      if (curr === document.body || curr === document.documentElement) break;
+      curr = curr.parentElement;
+      depth++;
+    }
+    if (document.body && !containers.includes(document.body)) {
+      containers.push(document.body);
+    }
+
+    const matched = [];
+    const seen = new Set();
+    const selector = '[class*="subtitle" i], [class*="caption" i], [class*="vtt" i], [class*="timedtext" i], [class*="cue" i], [id*="subtitle" i], [id*="caption" i]';
+
+    containers.forEach((container) => {
+      container.querySelectorAll(selector).forEach((el) => {
+        if (seen.has(el) || el.closest('.vop-overlay') || el === video || el.contains(video)) return;
+        if (el.querySelector('button, input, [role="slider"], [role="button"]')) return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const insideVideo =
+          r.left >= videoRect.left - 16 &&
+          r.right <= videoRect.right + 16 &&
+          r.top >= videoRect.top - 16 &&
+          r.bottom <= videoRect.bottom + 16;
+        if (insideVideo || inIframe) {
+          seen.add(el);
+          matched.push(el);
+        }
+      });
+    });
+
+    // Keep only innermost matched elements so nested wrappers don't duplicate text
+    return matched.filter((el) => !matched.some((other) => other !== el && el.contains(other)));
+  }
+
   function hideOverlappingSiteControls(video) {
     let hiddenSet = hiddenSiteControlsMap.get(video);
     if (!hiddenSet) {
@@ -532,6 +576,29 @@
 
   function parseSubtitles(rawText) {
     if (!rawText) return [];
+    const trimmed = rawText.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        const list = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.cues) ? parsed.cues : (Array.isArray(parsed?.subtitles) ? parsed.subtitles : null));
+        if (list) {
+          const jsonCues = [];
+          for (const item of list) {
+            if (!item || typeof item !== 'object') continue;
+            const rawStart = item.start ?? item.startTime ?? item.from;
+            const rawEnd = item.end ?? item.endTime ?? item.to;
+            const start = typeof rawStart === 'string' ? parseSubTime(rawStart) : Number(rawStart);
+            const end = typeof rawEnd === 'string' ? parseSubTime(rawEnd) : Number(rawEnd);
+            const body = String(item.text ?? item.content ?? item.line ?? '').replace(/<[^>]+>/g, '').trim();
+            if (body && Number.isFinite(start) && Number.isFinite(end)) {
+              jsonCues.push({ start, end, text: body });
+            }
+          }
+          if (jsonCues.length > 0) return jsonCues;
+        }
+      } catch (_) {}
+    }
+
     const text = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/^\uFEFF/, '');
     const blocks = text.split(/\n{2,}/);
     const cues = [];
@@ -556,6 +623,26 @@
       }
     }
     return cues;
+  }
+
+  function discoverResourceSubtitleUrls() {
+    if (typeof performance === 'undefined' || !performance.getEntriesByType) return [];
+    const entries = performance.getEntriesByType('resource') || [];
+    const candidates = [];
+    const seen = new Set();
+
+    // Reverse order so most recently fetched subtitle track comes first
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i];
+      const url = entry && entry.name;
+      if (!url || seen.has(url) || !/^https?:/i.test(url)) continue;
+      if (/\.(js|css|png|jpg|jpeg|webp|gif|svg|woff2?|mp4|m4s|ts|m3u8)(\?|$)/i.test(url)) continue;
+      if (/(\.vtt|\.srt|subtitle|caption|timedtext|wyzie|subdl|opensubtitles|\/sub\/|[?&]sub=)/i.test(url)) {
+        seen.add(url);
+        candidates.push(url);
+      }
+    }
+    return candidates;
   }
 
   function scrapeQualityButtonsFromRoots(roots) {
@@ -1048,6 +1135,14 @@
     let nativeTrackSelectionId = 0;
     let nativeCueFallback = false;
     let subOffsetSeconds = 0;
+    const mirroredSiteSubElements = new Set();
+    const recordedSiteCues = [];
+    const probedSiteSubUrls = new Set();
+    let isProbingSiteSubs = false;
+    let activeRecordedCue = null;
+    let lastSiteSubText = '';
+    let delayedSiteSubText = '';
+    let siteSubDelayTimer = null;
     let subtitleTimelineDrag = null;
     let lastTimelineRenderBucket = -1;
     const SUBTITLE_TIMELINE_SECONDS = 60;
@@ -1188,26 +1283,54 @@
       nativeCueFallback = false;
       video.classList.remove('vop-native-cue-style');
       if (track) {
-        video.classList.add('vop-native-cue-style');
-        track.mode = 'showing';
         track.addEventListener('cuechange', activeNativeCueListener);
+
+        // 1. Cues already readable in JS: render in overlay immediately
+        if (track.cues && track.cues.length > 0) {
+          video.classList.remove('vop-native-cue-style');
+          track.mode = 'hidden';
+          renderSubtitleCue(true);
+          return;
+        }
+
+        // 2. Cross-origin <track> (track.cues === null) with a src URL: fetch immediately via background
+        if (track.cues === null && activeNativeTrackElement && activeNativeTrackElement.src) {
+          track.mode = 'hidden';
+          loadNativeTrackSource(track, activeNativeTrackElement, selectionId);
+          return;
+        }
+
+        // 3. Readable TextTrackCueList (e.g. dynamic HLS/MSE or loading <track>): keep hidden & wait briefly
+        track.mode = 'hidden';
         const waitStartedAt = Date.now();
         const waitForTrackCues = () => {
           if (nativeTrackSelectionId !== selectionId || activeNativeTrack !== track) return;
-          const cues = track.cues ? Array.from(track.cues) : [];
-          if (cues.length) {
+          if (track.cues && track.cues.length > 0) {
             nativeTrackFallbackTimer = null;
             video.classList.remove('vop-native-cue-style');
             track.mode = 'hidden';
             renderSubtitleCue(true);
             return;
           }
-          if (Date.now() - waitStartedAt < 5000) {
+          // If <track> became CORS-blocked (null) or didn't populate within 800ms, fetch its src
+          if (activeNativeTrackElement && activeNativeTrackElement.src && (track.cues === null || Date.now() - waitStartedAt >= 800)) {
+            nativeTrackFallbackTimer = null;
+            loadNativeTrackSource(track, activeNativeTrackElement, selectionId);
+            return;
+          }
+          if (Date.now() - waitStartedAt < 2500) {
             nativeTrackFallbackTimer = setTimeout(waitForTrackCues, 150);
             return;
           }
           nativeTrackFallbackTimer = null;
+          // If track.cues is a readable list (just no cues yet in current segment), stay in hidden mode
+          if (track.cues !== null) {
+            nativeCueFallback = false;
+            track.mode = 'hidden';
+            return;
+          }
           nativeCueFallback = true;
+          video.classList.add('vop-native-cue-style');
           track.mode = 'showing';
           els.subtitleDisplay.style.display = 'none';
           loadNativeTrackSource(track, activeNativeTrackElement, selectionId);
@@ -1244,6 +1367,10 @@
 
       const showNativeSourceError = () => {
         if (nativeTrackSelectionId === selectionId && activeNativeTrack === track) {
+          nativeCueFallback = true;
+          video.classList.add('vop-native-cue-style');
+          track.mode = 'showing';
+          els.subtitleDisplay.style.display = 'none';
           showToast('Could not read the native subtitle file. Load an SRT/VTT file to enable subtitle sync.');
         }
       };
@@ -1392,6 +1519,9 @@
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
             customCues = [];
+            recordedSiteCues.length = 0;
+            activeRecordedCue = null;
+            probedSiteSubUrls.clear();
             setActiveNativeTrack(null);
             if (opt.element) opt.element.click();
             els.ccBtn.classList.toggle('active', !/^(off|none|disable)/i.test(opt.label));
@@ -1453,6 +1583,48 @@
       });
     }
 
+    function autoLoadSiteSubtitleFromNetwork(liveText) {
+      if (isProbingSiteSubs || customCues.length > 0 || activeNativeTrack) return;
+      const urls = discoverResourceSubtitleUrls().filter((u) => !probedSiteSubUrls.has(u));
+      if (urls.length === 0) return;
+
+      isProbingSiteSubs = true;
+      const snippet = (liveText || '').replace(/\s+/g, ' ').trim().slice(0, 28).toLowerCase();
+
+      (async () => {
+        try {
+          let fallbackCues = null;
+          for (const url of urls.slice(0, 6)) {
+            probedSiteSubUrls.add(url);
+            const res = await new Promise((resolve) => {
+              chrome.runtime.sendMessage({ action: 'fetchSubtitleTrack', url }, (r) => {
+                if (chrome.runtime.lastError) resolve(null);
+                else resolve(r);
+              });
+            });
+            if (!res || !res.text) continue;
+            const cues = parseSubtitles(res.text);
+            if (cues.length === 0) continue;
+
+            if (snippet && cues.some((c) => c.text.replace(/\s+/g, ' ').toLowerCase().includes(snippet))) {
+              customCues = cues;
+              els.ccBtn.classList.add('active');
+              renderSubtitleCue(true);
+              return;
+            }
+            if (!fallbackCues) fallbackCues = cues;
+          }
+          if (fallbackCues && customCues.length === 0) {
+            customCues = fallbackCues;
+            els.ccBtn.classList.add('active');
+            renderSubtitleCue(true);
+          }
+        } finally {
+          isProbingSiteSubs = false;
+        }
+      })();
+    }
+
     function renderSubtitleCue(forceTimeline) {
       renderSubtitleTimeline(forceTimeline);
       const t = (video.currentTime || 0) - subOffsetSeconds;
@@ -1464,8 +1636,13 @@
         }
       }
 
-      // 1. Custom cues (OpenSubtitles or local .srt/.vtt)
+      // 1. Custom cues (OpenSubtitles, local .srt/.vtt, or auto-captured site subtitle file)
       if (customCues.length > 0) {
+        video.classList.add('vop-hide-native-cues');
+        findSiteSubtitleElements(video).forEach((el) => {
+          el.classList.add('vop-mirrored-site-subtitle');
+          mirroredSiteSubElements.add(el);
+        });
         const active = customCues.filter((c) => t >= c.start && t <= c.end);
         if (active.length > 0) {
           els.subtitleDisplay.textContent = active.map((c) => c.text).join('\n');
@@ -1475,6 +1652,7 @@
         }
         return;
       }
+      video.classList.remove('vop-hide-native-cues');
 
       // 2. Render readable native cues in the overlay for style and sync control.
       if (activeNativeTrack) {
@@ -1504,6 +1682,70 @@
         }
       }
 
+      // 3. Mirror site DOM subtitles (e.g. React/HLS players that render captions in HTML divs)
+      const siteSubEls = findSiteSubtitleElements(video);
+      if (siteSubEls.length > 0) {
+        siteSubEls.forEach((el) => {
+          el.classList.add('vop-mirrored-site-subtitle');
+          mirroredSiteSubElements.add(el);
+        });
+        const liveText = siteSubEls
+          .map((el) => (el.innerText || el.textContent || '').trim())
+          .filter(Boolean)
+          .join('\n')
+          .trim();
+
+        const now = video.currentTime || 0;
+        if (liveText !== lastSiteSubText) {
+          if (activeRecordedCue) {
+            activeRecordedCue.end = Math.max(activeRecordedCue.start + 0.4, now);
+            activeRecordedCue = null;
+          }
+          if (liveText) {
+            activeRecordedCue = { start: now, end: now + 2.5, text: liveText };
+            recordedSiteCues.push(activeRecordedCue);
+            if (recordedSiteCues.length > 500) recordedSiteCues.shift();
+            autoLoadSiteSubtitleFromNetwork(liveText);
+          }
+          renderSubtitleTimeline(true);
+        } else if (activeRecordedCue && liveText) {
+          activeRecordedCue.end = Math.max(activeRecordedCue.end, now + 0.5);
+        }
+
+        if (subOffsetSeconds > 0) {
+          if (liveText !== lastSiteSubText) {
+            lastSiteSubText = liveText;
+            clearTimeout(siteSubDelayTimer);
+            const captured = liveText;
+            siteSubDelayTimer = setTimeout(() => {
+              delayedSiteSubText = captured;
+              if (delayedSiteSubText) {
+                els.subtitleDisplay.textContent = delayedSiteSubText;
+                els.subtitleDisplay.style.display = 'block';
+              } else {
+                els.subtitleDisplay.style.display = 'none';
+              }
+            }, subOffsetSeconds * 1000);
+          }
+          if (delayedSiteSubText) {
+            els.subtitleDisplay.textContent = delayedSiteSubText;
+            els.subtitleDisplay.style.display = 'block';
+          } else {
+            els.subtitleDisplay.style.display = 'none';
+          }
+        } else {
+          lastSiteSubText = liveText;
+          delayedSiteSubText = liveText;
+          if (liveText) {
+            els.subtitleDisplay.textContent = liveText;
+            els.subtitleDisplay.style.display = 'block';
+          } else {
+            els.subtitleDisplay.style.display = 'none';
+          }
+        }
+        return;
+      }
+
       els.subtitleDisplay.style.display = 'none';
       els.subtitleDisplay.textContent = '';
     }
@@ -1512,12 +1754,17 @@
       if (customCues.length > 0) {
         return customCues.map((cue) => ({ start: cue.start, end: cue.end, text: cue.text }));
       }
-      if (!activeNativeTrack || !activeNativeTrack.cues) return [];
-      return Array.from(activeNativeTrack.cues).map((cue) => ({
-        start: cue.startTime,
-        end: cue.endTime,
-        text: String(cue.text || '').replace(/<[^>]+>/g, ' ')
-      }));
+      if (activeNativeTrack && activeNativeTrack.cues) {
+        return Array.from(activeNativeTrack.cues).map((cue) => ({
+          start: cue.startTime,
+          end: cue.endTime,
+          text: String(cue.text || '').replace(/<[^>]+>/g, ' ')
+        }));
+      }
+      if (recordedSiteCues.length > 0) {
+        return recordedSiteCues.map((cue) => ({ start: cue.start, end: cue.end, text: cue.text }));
+      }
+      return [];
     }
 
     function getSubtitleTimelineWindow() {
@@ -2411,6 +2658,10 @@
       destroy() {
         clearTimeout(hideTimer);
         clearTimeout(toastTimer);
+        clearTimeout(siteSubDelayTimer);
+        video.classList.remove('vop-hide-native-cues');
+        mirroredSiteSubElements.forEach((el) => el.classList.remove('vop-mirrored-site-subtitle'));
+        mirroredSiteSubElements.clear();
         setActiveNativeTrack(null);
         prefetcher.destroy();
         attrObserver.disconnect();

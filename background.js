@@ -138,7 +138,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     (async () => {
       try {
-        const res = await fetch(url.href, { credentials: 'include' });
+        let res;
+        try {
+          res = await fetch(url.href, { credentials: 'include' });
+          if (!res.ok) {
+            res = await fetch(url.href, { credentials: 'omit' });
+          }
+        } catch (_) {
+          res = await fetch(url.href, { credentials: 'omit' });
+        }
         if (!res.ok) {
           sendResponse({ error: `Subtitle track request failed (${res.status})` });
           return;
