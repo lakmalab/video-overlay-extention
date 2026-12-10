@@ -922,6 +922,24 @@
               <div class="vop-popover vop-cc-popover">
                 <button class="vop-mini-btn vop-sub-settings-toggle" type="button" aria-expanded="false">Subtitle settings</button>
                 <div class="vop-cc-section">
+                  <div class="vop-popover-title">Automatic Captions (On-Device)</div>
+                  <div class="vop-cc-search-row">
+                    <select class="vop-select vop-speech-language" aria-label="Caption language">
+                      <option value="en-US">English</option>
+                      <option value="es-ES">Spanish</option>
+                      <option value="fr-FR">French</option>
+                      <option value="de-DE">German</option>
+                      <option value="pt-BR">Portuguese</option>
+                      <option value="hi-IN">Hindi</option>
+                      <option value="ja-JP">Japanese</option>
+                      <option value="ko-KR">Korean</option>
+                      <option value="zh-CN">Chinese</option>
+                    </select>
+                    <button class="vop-mini-btn vop-speech-toggle" type="button">Generate captions</button>
+                  </div>
+                  <div class="vop-cc-status vop-speech-status" aria-live="polite">Audio is processed locally by Chrome.</div>
+                </div>
+                <div class="vop-cc-section">
                   <div class="vop-popover-title">Native Subtitles</div>
                   <div class="vop-native-tracks"></div>
                 </div>
@@ -1095,6 +1113,9 @@
       ccBtn: root.querySelector('.vop-cc-btn'),
       ccMenu: root.querySelector('.vop-cc-popover'),
       nativeTracks: root.querySelector('.vop-native-tracks'),
+      speechLanguage: root.querySelector('.vop-speech-language'),
+      speechToggle: root.querySelector('.vop-speech-toggle'),
+      speechStatus: root.querySelector('.vop-speech-status'),
       osQuery: root.querySelector('.vop-os-query'),
       osLang: root.querySelector('.vop-os-lang'),
       osSearchBtn: root.querySelector('.vop-os-search-btn'),
@@ -1155,6 +1176,14 @@
     let lastSiteSubText = '';
     let delayedSiteSubText = '';
     let siteSubDelayTimer = null;
+    let speechRecognitionConstructor = null;
+    let speechRecognition = null;
+    let speechStream = null;
+    let speechCaptionsEnabled = false;
+    let speechCaptionText = '';
+    let speechCaptionTimer = null;
+    let speechRestartTimer = null;
+    const speechMirroredSiteElements = new Set();
     let subtitleTimelineDrag = null;
     let lastTimelineRenderBucket = -1;
     const SUBTITLE_TIMELINE_SECONDS = 60;
@@ -1637,8 +1666,187 @@
       })();
     }
 
+    function renderSpeechCaptionControls() {
+      els.speechToggle.textContent = speechCaptionsEnabled ? 'Stop captions' : 'Generate captions';
+      els.speechToggle.setAttribute('aria-pressed', String(speechCaptionsEnabled));
+      els.speechLanguage.disabled = speechCaptionsEnabled;
+    }
+
+    function unmirrorSpeechSiteSubtitles() {
+      speechMirroredSiteElements.forEach((element) => element.classList.remove('vop-mirrored-site-subtitle'));
+      speechMirroredSiteElements.clear();
+    }
+
+    function stopSpeechCapture() {
+      clearTimeout(speechRestartTimer);
+      speechRestartTimer = null;
+      if (speechRecognition) {
+        const recognition = speechRecognition;
+        speechRecognition = null;
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        recognition.abort();
+      }
+      if (speechStream) {
+        speechStream.getTracks().forEach((track) => track.stop());
+        speechStream = null;
+      }
+    }
+
+    function stopSpeechCaptions(status) {
+      speechCaptionsEnabled = false;
+      clearTimeout(speechCaptionTimer);
+      speechCaptionTimer = null;
+      speechCaptionText = '';
+      unmirrorSpeechSiteSubtitles();
+      stopSpeechCapture();
+      renderSpeechCaptionControls();
+      els.speechStatus.textContent = status;
+      renderSubtitleCue();
+    }
+
+    function startSpeechRecognition() {
+      if (!speechCaptionsEnabled || !speechStream || speechRecognition || video.paused || video.ended) return;
+      const audioTrack = speechStream.getAudioTracks()[0];
+      if (!audioTrack || audioTrack.readyState !== 'live') {
+        stopSpeechCaptions('This video does not expose a live audio track for captioning.');
+        return;
+      }
+
+      const recognition = new speechRecognitionConstructor();
+      recognition.lang = els.speechLanguage.value;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.processLocally = true;
+      recognition.onresult = (event) => {
+        const latest = event.results[event.results.length - 1];
+        const transcript = latest && latest[0] ? latest[0].transcript.trim().replace(/\s+/g, ' ') : '';
+        const words = transcript ? transcript.split(' ') : [];
+        const text = words.length > 12 ? `… ${words.slice(-12).join(' ')}` : transcript;
+        if (!text) return;
+        speechCaptionText = text;
+        clearTimeout(speechCaptionTimer);
+        speechCaptionTimer = setTimeout(() => {
+          speechCaptionText = '';
+          unmirrorSpeechSiteSubtitles();
+          renderSubtitleCue();
+        }, latest.isFinal ? 4500 : 1800);
+        renderSubtitleCue();
+      };
+      recognition.onerror = (event) => {
+        if (event.error === 'no-speech' || event.error === 'aborted') return;
+        const messages = {
+          'language-not-supported': 'Chrome does not have an on-device model for this language.',
+          'not-allowed': 'Chrome blocked on-device speech recognition for this page.',
+          'service-not-allowed': 'Chrome could not start on-device speech recognition.',
+          'audio-capture': 'Could not read audio from this video.'
+        };
+        stopSpeechCaptions(messages[event.error] || `Captioning failed: ${event.error}.`);
+      };
+      recognition.onend = () => {
+        if (speechRecognition !== recognition) return;
+        speechRecognition = null;
+        if (speechCaptionsEnabled && !video.paused && !video.ended) {
+          speechRestartTimer = setTimeout(startSpeechRecognition, 250);
+        }
+      };
+
+      try {
+        recognition.start(audioTrack);
+        speechRecognition = recognition;
+        els.speechStatus.textContent = 'Listening locally. Captions will appear as speech is recognized.';
+      } catch (error) {
+        stopSpeechCaptions(`Could not start captioning: ${error.message || 'unsupported audio track'}.`);
+      }
+    }
+
+    function startSpeechCaptions() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition || typeof SpeechRecognition.install !== 'function') {
+        els.speechStatus.textContent = 'On-device captions require Chrome 139 or newer.';
+        return;
+      }
+      const capture = video.captureStream || video.mozCaptureStream;
+      if (!capture) {
+        els.speechStatus.textContent = 'This browser cannot capture this video’s audio for captioning.';
+        return;
+      }
+
+      speechRecognitionConstructor = SpeechRecognition;
+      speechCaptionsEnabled = true;
+      renderSpeechCaptionControls();
+      try {
+        speechStream = capture.call(video);
+      } catch (error) {
+        stopSpeechCaptions(`Could not capture video audio: ${error.message || 'capture failed'}.`);
+        return;
+      }
+      if (!speechStream.getAudioTracks().length) {
+        stopSpeechCaptions('This video does not expose an audio track for captioning.');
+        return;
+      }
+
+      els.speechStatus.textContent = 'Checking Chrome’s on-device language model...';
+      let installation;
+      try {
+        installation = SpeechRecognition.install({
+          langs: [els.speechLanguage.value],
+          processLocally: true
+        });
+      } catch (error) {
+        stopSpeechCaptions(`Could not prepare the on-device language model: ${error.message || 'installation failed'}.`);
+        return;
+      }
+      Promise.resolve(installation).then((installed) => {
+        if (!speechCaptionsEnabled) return;
+        if (!installed) {
+          stopSpeechCaptions('Chrome could not install an on-device model for this language.');
+          return;
+        }
+        if (video.paused || video.ended) {
+          els.speechStatus.textContent = 'Ready. Play the video to generate captions.';
+        } else {
+          startSpeechRecognition();
+        }
+      }).catch((error) => {
+        if (speechCaptionsEnabled) {
+          stopSpeechCaptions(`Could not prepare the on-device language model: ${error.message || 'installation failed'}.`);
+        }
+      });
+    }
+
+    els.speechToggle.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (speechCaptionsEnabled) {
+        stopSpeechCaptions('Automatic captions stopped.');
+      } else {
+        startSpeechCaptions();
+      }
+    });
+
+    const preferredSpeechLanguage = (document.documentElement.lang || navigator.language || '').toLowerCase();
+    const matchingSpeechLanguage = Array.from(els.speechLanguage.options).find((option) => (
+      option.value.toLowerCase() === preferredSpeechLanguage ||
+      option.value.split('-')[0].toLowerCase() === preferredSpeechLanguage.split('-')[0]
+    ));
+    if (matchingSpeechLanguage) els.speechLanguage.value = matchingSpeechLanguage.value;
+    renderSpeechCaptionControls();
+
     function renderSubtitleCue(forceTimeline) {
       renderSubtitleTimeline(forceTimeline);
+      if (speechCaptionText) {
+        video.classList.add('vop-hide-native-cues');
+        findSiteSubtitleElements(video).forEach((element) => {
+          element.classList.add('vop-mirrored-site-subtitle');
+          speechMirroredSiteElements.add(element);
+        });
+        els.subtitleDisplay.classList.add('vop-generated-caption');
+        els.subtitleDisplay.textContent = speechCaptionText;
+        els.subtitleDisplay.style.display = 'block';
+        return;
+      }
+      els.subtitleDisplay.classList.remove('vop-generated-caption');
       const t = (video.currentTime || 0) - subOffsetSeconds;
       if (activeNativeTrack && !nativeCueFallback && activeNativeTrack.mode !== 'hidden') {
         const cues = activeNativeTrack.cues ? Array.from(activeNativeTrack.cues) : [];
@@ -2589,18 +2797,29 @@
       syncUI();
       prefetcher.schedule();
     };
+    const onPauseEvent = () => {
+      onVideoEvent();
+      if (speechCaptionsEnabled && speechRecognition) {
+        els.speechStatus.textContent = video.ended ? 'Video ended. Captions will resume on playback.' : 'Paused. Captions will resume on playback.';
+        speechRecognition.stop();
+      }
+    };
     const onPlayEvent = () => {
       syncUI();
       showControls();
       prefetcher.schedule();
+      startSpeechRecognition();
     };
     const onSeeked = () => {
       syncUI();
       prefetcher.resetForSeek();
     };
     const events = ['play', 'pause', 'ended', 'timeupdate', 'progress', 'volumechange', 'ratechange', 'loadedmetadata', 'durationchange', 'waiting', 'stalled'];
+    const getVideoEventHandler = (evt) => (
+      evt === 'play' ? onPlayEvent : (evt === 'pause' || evt === 'ended' ? onPauseEvent : onVideoEvent)
+    );
     events.forEach((evt) => {
-      video.addEventListener(evt, evt === 'play' ? onPlayEvent : onVideoEvent);
+      video.addEventListener(evt, getVideoEventHandler(evt));
     });
     video.addEventListener('seeked', onSeeked);
 
@@ -2671,6 +2890,11 @@
         clearTimeout(hideTimer);
         clearTimeout(toastTimer);
         clearTimeout(siteSubDelayTimer);
+        clearTimeout(speechCaptionTimer);
+        speechCaptionsEnabled = false;
+        speechCaptionText = '';
+        unmirrorSpeechSiteSubtitles();
+        stopSpeechCapture();
         video.classList.remove('vop-hide-native-cues');
         mirroredSiteSubElements.forEach((el) => el.classList.remove('vop-mirrored-site-subtitle'));
         mirroredSiteSubElements.clear();
@@ -2685,7 +2909,7 @@
         }
         video.removeEventListener('seeked', onSeeked);
         events.forEach((evt) => {
-          video.removeEventListener(evt, evt === 'play' ? onPlayEvent : onVideoEvent);
+          video.removeEventListener(evt, getVideoEventHandler(evt));
         });
         video.style.transform = origTransform;
         video.style.transformOrigin = origTransformOrigin;

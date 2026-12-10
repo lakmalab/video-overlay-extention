@@ -677,6 +677,11 @@ video.vop-fullscreen-video {
   gap: 5px;
 }
 
+.vop-speech-language {
+  flex: 1;
+  min-width: 0;
+}
+
 .vop-input {
   flex: 1;
   min-width: 0;
@@ -916,6 +921,11 @@ video.vop-fullscreen-video {
   white-space: pre-line;
   display: none;
   z-index: 4;
+}
+
+.vop-subtitle-display.vop-generated-caption {
+  max-height: 2.7em;
+  overflow: hidden;
 }
 
 video.vop-native-cue-style.vop-native-size-14::cue {

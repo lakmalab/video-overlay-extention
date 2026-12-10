@@ -6,6 +6,7 @@ A Chrome extension that overlays a custom video player on detected video players
 
 - ✅ Automatically detects video players on any webpage
 - 🎬 Custom overlay player with modern UI
+- 🗣️ Optional on-device automatic captions using Chrome's Web Speech API
 - ⚙️ Configurable settings (position, z-index, auto-enable)
 - 🎨 Beautiful gradient design with glass morphism effects
 - 📱 Responsive and mobile-friendly
@@ -36,6 +37,7 @@ Click the extension icon in the toolbar to access settings:
 - **Overlay Position**: Choose where the overlay appears (top-left, top-right, bottom-left, bottom-right, center)
 - **Overlay Priority**: Set z-index to control layering order
 - **Subtitle Style**: Customize subtitle appearance (size, color, background, position)
+- **Automatic Captions**: In the overlay's subtitles menu, choose the spoken language and select **Generate captions**. Chrome may download its language model the first time. Recognition is configured for on-device processing; video audio is not sent to an external transcription service. Requires Chrome 139+ and a video that exposes an audio track. Captions follow interim speech recognition and show a rolling window of up to 12 recent words rather than keeping earlier dialogue on screen; they are not saved as an SRT/VTT file.
 - **Subtitle Sync**: Readable native tracks are rendered by the overlay; standard remote VTT/SRT tracks are fetched if the browser hides their cues. Site caption menus, including YouTube's, are exposed when captions are not published as text tracks. Site-rendered captions can only be styled or synced when their cue timings are available; otherwise load an SRT/VTT file for timing controls.
 - **Overlay Style**: Choose between 4 visual themes:
   - **Modern** (default): Gradient backgrounds with blur effects
