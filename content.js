@@ -691,6 +691,8 @@
     return triggers;
   }
 
+  let cachedDomOpts = null;
+
   async function discoverQualityOptionsAsync(video) {
     const options = [];
     const sources = Array.from(video.querySelectorAll('source'));
@@ -716,8 +718,13 @@
       return roots;
     };
 
+    if (cachedDomOpts) return cachedDomOpts;
+
     let domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
-    if (domOpts.length > 1) return domOpts;
+    if (domOpts.length > 1) {
+      cachedDomOpts = domOpts;
+      return domOpts;
+    }
 
     // Probe site's hidden Settings/Quality button to surface lazy-rendered quality items
     const triggers = findSettingsTriggers(getSearchRoots());
@@ -727,7 +734,7 @@
         await new Promise((r) => setTimeout(r, 90));
         domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
         if (domOpts.length > 1) {
-          // Close menu after scraping if needed? Keep reference to trigger to close on select
+          cachedDomOpts = domOpts;
           return domOpts;
         }
         // Check if a "Quality" submenu button appeared inside settings
@@ -738,7 +745,10 @@
           subQuality.click();
           await new Promise((r) => setTimeout(r, 80));
           domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
-          if (domOpts.length > 1) return domOpts;
+          if (domOpts.length > 1) {
+            cachedDomOpts = domOpts;
+            return domOpts;
+          }
         }
       } catch (_) {}
     }
@@ -2230,7 +2240,7 @@
       if (res) {
         els.badge.textContent = res;
         els.badge.style.display = 'inline-flex';
-        if (els.qualityBtnLabel.textContent === 'HD') {
+        if (!selectedQualityLabel) {
           els.qualityBtnLabel.textContent = res;
         }
       }
