@@ -749,22 +749,34 @@
   function scrapeSubtitleButtonsFromRoots(roots) {
     const options = [];
     const seen = new Set();
-    const langNames = /\b(off|none|disable|english|spanish|french|german|portuguese|italian|russian|arabic|hindi|japanese|korean|chinese|dutch|turkish|polish|vietnamese|thai|indonesian|swedish|norwegian|danish|finnish|greek|hebrew|czech|romanian|hungarian|ukrainian|malay|auto|cc|subtitles?)\b/i;
+    const langNames = /^(off|none|english|spanish|español|french|français|german|deutsch|portuguese|português|italian|italiano|russian|русский|arabic|العربية|hindi|हिन्दी|japanese|日本語|korean|한국어|chinese|中文|dutch|nederlands|turkish|türkçe|polish|polski|vietnamese|tiếng việt|thai|indonesian|bahasa|swedish|norwegian|danish|finnish|greek|hebrew|czech|romanian|hungarian|ukrainian|malay|tagalog|bengali|tamil|telugu|urdu|persian)(\s*[\(\[].*[\)\]])?$/i;
 
     roots.forEach((root) => {
       if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
-      root.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="option"], li').forEach((el) => {
+      root.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"], [data-lang], [data-subtitle], [data-language]').forEach((el) => {
         if (el.closest('.vop-overlay')) return;
-        const txt = (el.getAttribute('data-lang') || el.getAttribute('data-subtitle') || el.textContent || '').trim().replace(/\s+/g, ' ');
-        if (!txt || txt.length > 42) return;
-        // Avoid matching quality labels or generic controls
-        if (/^(\d{3,4}p|4k|2k|hd|sd|\d+(\.\d+)?x)$/i.test(txt)) return;
-        if (langNames.test(txt) && !seen.has(txt.toLowerCase())) {
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+
+        const txt = (
+          el.getAttribute('data-lang') ||
+          el.getAttribute('data-language') ||
+          el.getAttribute('data-subtitle') ||
+          el.textContent ||
+          ''
+        ).trim().replace(/\s+/g, ' ');
+        if (!txt || txt.length > 36) return;
+        if (/^(\d{3,4}p|4k|2k|uhd|fhd|hd|sd|\d+(\.\d+)?x|\d+:\d+)$/i.test(txt)) return;
+
+        const inMenu = Boolean(el.closest('[role="menu"], [role="listbox"], .plyr__menu, .vjs-menu, .jw-menu, [class*="subtitle" i], [class*="caption" i]'));
+        const hasTrackAttr = el.hasAttribute('data-lang') || el.hasAttribute('data-language') || el.hasAttribute('data-subtitle') || el.getAttribute('role') === 'menuitemradio';
+        if (!inMenu && !hasTrackAttr) return;
+
+        if ((langNames.test(txt) || hasTrackAttr) && !seen.has(txt.toLowerCase())) {
           seen.add(txt.toLowerCase());
           const isActive =
             el.getAttribute('aria-checked') === 'true' ||
             el.getAttribute('aria-selected') === 'true' ||
-            /active|selected|checked/i.test(el.className || '');
+            /active|selected|checked/i.test(typeof el.className === 'string' ? el.className : '');
           options.push({ type: 'dom', label: txt, element: el, isActive });
         }
       });
@@ -774,12 +786,14 @@
 
   function findSubtitleTriggers(roots) {
     const triggers = [];
+    const seen = new Set();
     roots.forEach((root) => {
       if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
-      root.querySelectorAll('button, [role="button"]').forEach((btn) => {
-        if (btn.closest('.vop-overlay')) return;
+      root.querySelectorAll('button, [role="button"], [role="menuitem"]').forEach((btn) => {
+        if (seen.has(btn) || btn.closest('.vop-overlay')) return;
         const meta = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('data-plyr') || ''} ${typeof btn.className === 'string' ? btn.className : ''} ${btn.textContent || ''}`.toLowerCase();
-        if (/(subtitle|caption|\bcc\b|sub)/.test(meta)) {
+        if (/(subtitle|caption|\bcc\b|\bsub\b)/.test(meta)) {
+          seen.add(btn);
           triggers.push(btn);
         }
       });
@@ -791,10 +805,10 @@
     const items = [];
     roots.forEach((root) => {
       if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
-      root.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"]').forEach((item) => {
+      root.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button').forEach((item) => {
         if (item.closest('.vop-overlay')) return;
         const label = (item.textContent || '').trim().replace(/\s+/g, ' ');
-        if (/^(subtitles?|captions?)(\s*\/\s*(cc|closed captions?|subtitles?))?(\s|$)/i.test(label)) {
+        if (/^(subtitles?|captions?)(\s*\/\s*(cc|closed captions?|subtitles?))?(\s*\(\d+\))?$/i.test(label)) {
           items.push(item);
         }
       });
@@ -803,18 +817,38 @@
   }
 
   async function discoverSiteSubtitlesAsync(video) {
+    const videoRect = video.getBoundingClientRect();
     const getSearchRoots = () => {
       const roots = [];
-      const hidden = hiddenSiteControlsMap.get(video);
-      if (hidden) hidden.forEach((el) => roots.push(el));
-      if (video.parentElement) roots.push(video.parentElement);
-      const playerRoot = video.closest('#movie_player, .html5-video-player');
-      if (playerRoot) roots.push(playerRoot);
-      Array.from(document.body.children).forEach((el) => {
-        if (!el.classList.contains('vop-overlay') && el !== video) {
-          roots.push(el);
+      const seen = new Set();
+      const addRoot = (r) => {
+        if (r && !seen.has(r) && !r.classList?.contains('vop-overlay') && r !== video) {
+          seen.add(r);
+          roots.push(r);
         }
-      });
+      };
+
+      const hidden = hiddenSiteControlsMap.get(video);
+      if (hidden) hidden.forEach(addRoot);
+
+      // Only walk up containers that closely wrap the video player (not the whole page layout)
+      let curr = video.parentElement;
+      let depth = 0;
+      while (curr && depth < 6 && curr !== document.body && curr !== document.documentElement) {
+        const r = curr.getBoundingClientRect();
+        if (r.width <= videoRect.width + 80 && r.height <= videoRect.height + 120) {
+          addRoot(curr);
+          if (curr.shadowRoot) addRoot(curr.shadowRoot);
+        }
+        curr = curr.parentElement;
+        depth++;
+      }
+
+      const playerRoot = video.closest('#movie_player, .html5-video-player, .plyr, .video-js, .jwplayer');
+      if (playerRoot) addRoot(playerRoot);
+
+      // Only check floating ARIA menus/listboxes on body (not unrelated page sections)
+      document.body.querySelectorAll(':scope > [role="menu"], :scope > [role="listbox"], :scope > [data-radix-popper-content-wrapper]').forEach(addRoot);
       return roots;
     };
 
@@ -825,7 +859,7 @@
     for (const trigger of ccTriggers.slice(0, 3)) {
       try {
         trigger.click();
-        await new Promise((r) => setTimeout(r, 90));
+        await new Promise((r) => setTimeout(r, 110));
         domOpts = scrapeSubtitleButtonsFromRoots(getSearchRoots());
         if (domOpts.length > 1) return domOpts;
       } catch (_) {}
@@ -836,18 +870,18 @@
     for (const trigger of settingsTriggers.slice(0, 2)) {
       try {
         trigger.click();
-        await new Promise((r) => setTimeout(r, 90));
+        await new Promise((r) => setTimeout(r, 110));
         const subMenuBtn = findSubtitleMenuItems(getSearchRoots())[0];
         if (subMenuBtn) {
           subMenuBtn.click();
-          await new Promise((r) => setTimeout(r, 80));
+          await new Promise((r) => setTimeout(r, 90));
           domOpts = scrapeSubtitleButtonsFromRoots(getSearchRoots());
           if (domOpts.length > 1) return domOpts;
         }
       } catch (_) {}
     }
 
-    return domOpts;
+    return domOpts.length > 1 ? domOpts : [];
   }
 
   function createOverlayForVideo(video) {
@@ -924,31 +958,39 @@
             <div class="vop-menu-wrap vop-cc-wrap">
               <button class="vop-icon-btn vop-cc-btn" title="Subtitles &amp; OpenSubtitles" type="button">${ICONS.cc}</button>
               <div class="vop-popover vop-cc-popover">
-                <button class="vop-mini-btn vop-sub-settings-toggle" type="button" aria-expanded="false">Subtitle settings</button>
-                <div class="vop-cc-section">
-                  <div class="vop-popover-title">Automatic Captions (On-Device)</div>
-                  <div class="vop-cc-search-row">
-                    <select class="vop-select vop-speech-language" aria-label="Caption language">
-                      <option value="en-US">English</option>
-                      <option value="es-ES">Spanish</option>
-                      <option value="fr-FR">French</option>
-                      <option value="de-DE">German</option>
-                      <option value="pt-BR">Portuguese</option>
-                      <option value="hi-IN">Hindi</option>
-                      <option value="ja-JP">Japanese</option>
-                      <option value="ko-KR">Korean</option>
-                      <option value="zh-CN">Chinese</option>
-                    </select>
-                    <button class="vop-mini-btn vop-speech-toggle" type="button">Generate captions</button>
-                  </div>
-                  <div class="vop-cc-status vop-speech-status" aria-live="polite">Audio is processed locally by Chrome.</div>
+                <div class="vop-cc-tabs" role="tablist">
+                  <button class="vop-cc-tab active" data-cc-tab="tracks" type="button" role="tab">Tracks</button>
+                  <button class="vop-cc-tab" data-cc-tab="search" type="button" role="tab">Search</button>
+                  <button class="vop-cc-tab" data-cc-tab="style" type="button" role="tab">Style</button>
                 </div>
-                <div class="vop-cc-section">
-                  <div class="vop-popover-title">Native Subtitles</div>
+
+                <div class="vop-cc-panel active" data-cc-panel="tracks">
                   <div class="vop-native-tracks"></div>
+                  <div class="vop-cc-search-row" style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);">
+                    <button class="vop-mini-btn vop-local-sub-btn" type="button" style="width:100%;">Load .SRT / .VTT File</button>
+                    <input class="vop-local-sub-input" type="file" accept=".srt,.vtt" style="display:none;">
+                  </div>
+                  <div class="vop-cc-section" style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);border-bottom:none;padding-bottom:0;">
+                    <div class="vop-popover-title">Live Speech Captions</div>
+                    <div class="vop-cc-search-row">
+                      <select class="vop-select vop-speech-language" aria-label="Caption language">
+                        <option value="en-US">English</option>
+                        <option value="es-ES">Spanish</option>
+                        <option value="fr-FR">French</option>
+                        <option value="de-DE">German</option>
+                        <option value="pt-BR">Portuguese</option>
+                        <option value="hi-IN">Hindi</option>
+                        <option value="ja-JP">Japanese</option>
+                        <option value="ko-KR">Korean</option>
+                        <option value="zh-CN">Chinese</option>
+                      </select>
+                      <button class="vop-mini-btn vop-speech-toggle" type="button">Generate</button>
+                    </div>
+                    <div class="vop-cc-status vop-speech-status" aria-live="polite">On-device Chrome speech</div>
+                  </div>
                 </div>
-                <div class="vop-cc-section">
-                  <div class="vop-popover-title">OpenSubtitles Search</div>
+
+                <div class="vop-cc-panel" data-cc-panel="search">
                   <div class="vop-cc-search-row">
                     <input class="vop-input vop-os-query" type="text" placeholder="Movie or show title...">
                     <select class="vop-select vop-os-lang">
@@ -973,14 +1015,9 @@
                   <div class="vop-cc-status vop-os-status"></div>
                   <div class="vop-cc-results vop-os-results"></div>
                 </div>
-                <div class="vop-cc-section">
-                  <div class="vop-cc-search-row">
-                    <button class="vop-mini-btn vop-local-sub-btn" type="button">Load .SRT / .VTT</button>
-                    <input class="vop-local-sub-input" type="file" accept=".srt,.vtt" style="display:none;">
-                  </div>
-                </div>
-                <div class="vop-cc-section vop-sub-settings">
-                  <div class="vop-popover-title">Subtitle Sync</div>
+
+                <div class="vop-cc-panel" data-cc-panel="style">
+                  <div class="vop-popover-title">Sync Offset</div>
                   <div class="vop-cc-sync-row">
                     <div class="vop-sub-delay-controls">
                       <button class="vop-mini-btn vop-sub-delay-minus" type="button">-0.5s</button>
@@ -998,7 +1035,7 @@
                     </label>
                     <button class="vop-mini-btn vop-sub-delay-reset" type="button" title="Reset subtitle delay">Reset</button>
                   </div>
-                  <div class="vop-popover-title">Subtitle Style</div>
+                  <div class="vop-popover-title">Appearance</div>
                   <div class="vop-cc-style-grid">
                     <div class="vop-cc-style-item">
                       <span>Size</span>
@@ -1117,6 +1154,8 @@
       durationTime: root.querySelector('.vop-duration-time'),
       ccBtn: root.querySelector('.vop-cc-btn'),
       ccMenu: root.querySelector('.vop-cc-popover'),
+      ccTabs: root.querySelectorAll('.vop-cc-tab'),
+      ccPanels: root.querySelectorAll('.vop-cc-panel'),
       nativeTracks: root.querySelector('.vop-native-tracks'),
       speechLanguage: root.querySelector('.vop-speech-language'),
       speechToggle: root.querySelector('.vop-speech-toggle'),
@@ -1136,8 +1175,6 @@
       subDelayReset: root.querySelector('.vop-sub-delay-reset'),
       subDelayStep: root.querySelector('.vop-sub-delay-step'),
       subOffset: root.querySelector('.vop-sub-offset'),
-      subSettingsToggle: root.querySelector('.vop-sub-settings-toggle'),
-      subSettings: root.querySelector('.vop-sub-settings'),
       subSize: root.querySelector('.vop-sub-size'),
       subBg: root.querySelector('.vop-sub-bg'),
       subPos: root.querySelector('.vop-sub-pos'),
@@ -1492,15 +1529,56 @@
       syncPosition();
     }
 
+    const cachedNetworkSubTracks = new Map(); // url -> { label, cues }
+
+    function inferSubtitleLabelFromUrl(url, idx) {
+      try {
+        const u = new URL(url);
+        const langParam = u.searchParams.get('lang') || u.searchParams.get('language') || u.searchParams.get('srclang') || u.searchParams.get('sub');
+        const fileName = u.pathname.split('/').pop() || '';
+        const cleanFile = fileName.replace(/\.(vtt|srt|json)$/i, '');
+        if (langParam && langParam.length <= 16) return `Stream Sub (${langParam.toUpperCase()})`;
+        if (cleanFile && cleanFile.length <= 24) return `Stream Sub (${cleanFile})`;
+      } catch (_) {}
+      return `Stream Subtitle ${idx + 1}`;
+    }
+
     async function renderNativeTracks() {
-      // Ensure any <track> elements are registered on video.textTracks
+      // Filter to actual subtitle/caption tracks (ignore metadata/chapters/thumbnails)
       const trackEls = Array.from(video.querySelectorAll('track'));
-      const tracks = Array.from(video.textTracks || []);
+      const tracks = Array.from(video.textTracks || []).filter(
+        (t) => !t.kind || t.kind === 'subtitles' || t.kind === 'captions'
+      );
 
-      els.nativeTracks.innerHTML = '<div class="vop-cc-status">Checking tracks...</div>';
-      const siteSubOpts = tracks.length === 0 ? await discoverSiteSubtitlesAsync(video) : [];
+      els.nativeTracks.innerHTML = '<div class="vop-cc-status">Scanning native &amp; site subtitles...</div>';
 
-      if (tracks.length === 0 && siteSubOpts.length === 0) {
+      const siteSubOpts = tracks.length < 2 ? await discoverSiteSubtitlesAsync(video) : [];
+
+      // Also probe any network-fetched .vtt/.srt/subtitle URLs from the player
+      const resourceUrls = discoverResourceSubtitleUrls().slice(0, 5);
+      const networkSubOpts = [];
+      for (let i = 0; i < resourceUrls.length; i++) {
+        const url = resourceUrls[i];
+        if (cachedNetworkSubTracks.has(url)) {
+          const cached = cachedNetworkSubTracks.get(url);
+          if (cached && cached.cues.length > 0) networkSubOpts.push({ url, ...cached });
+          continue;
+        }
+        const res = await new Promise((resolve) => {
+          chrome.runtime.sendMessage({ action: 'fetchSubtitleTrack', url }, (r) => {
+            if (chrome.runtime.lastError) resolve(null);
+            else resolve(r);
+          });
+        });
+        const cues = res && res.text ? parseSubtitles(res.text) : [];
+        const entry = { label: inferSubtitleLabelFromUrl(url, i), cues };
+        cachedNetworkSubTracks.set(url, entry);
+        if (cues.length > 0) {
+          networkSubOpts.push({ url, ...entry });
+        }
+      }
+
+      if (tracks.length === 0 && siteSubOpts.length === 0 && networkSubOpts.length === 0) {
         els.nativeTracks.innerHTML = '<div class="vop-cc-status">No native or site subtitles found</div>';
         return;
       }
@@ -1545,6 +1623,26 @@
             tracks.forEach((t, i) => {
               if (i !== idx) t.mode = 'disabled';
             });
+            els.ccBtn.classList.add('active');
+            renderSubtitleCue(true);
+            renderNativeTracks();
+          });
+          els.nativeTracks.appendChild(btn);
+        });
+      }
+
+      if (networkSubOpts.length > 0) {
+        networkSubOpts.forEach((netOpt) => {
+          const isLoaded = customCues === netOpt.cues;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `vop-menu-item${isLoaded ? ' active' : ''}`;
+          btn.textContent = `${netOpt.label} (${netOpt.cues.length} cues)`;
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            tracks.forEach((t) => { t.mode = 'disabled'; });
+            setActiveNativeTrack(null);
+            customCues = netOpt.cues;
             els.ccBtn.classList.add('active');
             renderSubtitleCue(true);
             renderNativeTracks();
@@ -2345,7 +2443,8 @@
           }
         });
         els.ccMenu.classList.add('open');
-        if (els.subSettingsToggle.getAttribute('aria-expanded') === 'true') {
+        const activeTab = root.querySelector('.vop-cc-tab.active');
+        if (activeTab && activeTab.dataset.ccTab === 'style') {
           root.classList.add('vop-sub-timeline-open');
           renderSubtitleTimeline(true);
         }
@@ -2612,14 +2711,16 @@
       renderSubtitleTimeline(true);
     });
 
-    els.subSettingsToggle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isExpanded = els.subSettingsToggle.getAttribute('aria-expanded') === 'true';
-      const willExpand = !isExpanded;
-      els.subSettingsToggle.setAttribute('aria-expanded', String(willExpand));
-      els.subSettings.classList.toggle('open', willExpand);
-      root.classList.toggle('vop-sub-timeline-open', willExpand && els.ccMenu.classList.contains('open'));
-      renderSubtitleTimeline(true);
+    els.ccTabs.forEach((tabBtn) => {
+      tabBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const targetTab = tabBtn.dataset.ccTab;
+        els.ccTabs.forEach((b) => b.classList.toggle('active', b === tabBtn));
+        els.ccPanels.forEach((p) => p.classList.toggle('active', p.dataset.ccPanel === targetTab));
+        const showTimeline = targetTab === 'style' && els.ccMenu.classList.contains('open');
+        root.classList.toggle('vop-sub-timeline-open', showTimeline);
+        if (showTimeline) renderSubtitleTimeline(true);
+      });
     });
 
     // Subtitle style controls
