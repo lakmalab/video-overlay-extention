@@ -27,6 +27,8 @@
     pip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z"/></svg>',
     fullscreen: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
     fullscreenExit: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>',
+    pageFill: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10V8h2m8 6v2h-2"/></svg>',
+    pageFillExit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 8v2H7m8 6v-2h2"/></svg>',
     loop: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
     cc: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>',
@@ -101,6 +103,8 @@
   const overlays = new Map(); // HTMLVideoElement -> instance
   const dismissedVideos = new WeakSet();
   let activeFullscreenVideo = null;
+  let activePageFillVideo = null;
+  let activePageFillIframe = null;
   let syncRafId = null;
   let scanTimer = null;
 
@@ -1070,6 +1074,7 @@
               </div>
             </div>
             </div>
+            <button class="vop-icon-btn vop-page-fill-btn" title="Fill Page (T)" type="button">${ICONS.pageFill}</button>
             <button class="vop-icon-btn vop-fs-btn" title="Fullscreen (F)" type="button">${ICONS.fullscreen}</button>
           </div>
         </div>
@@ -1149,6 +1154,7 @@
       speedWrap: root.querySelector('.vop-speed-wrap'),
       speedBtn: root.querySelector('.vop-speed-btn'),
       speedMenu: root.querySelector('.vop-speed-menu'),
+      pageFillBtn: root.querySelector('.vop-page-fill-btn'),
       fsBtn: root.querySelector('.vop-fs-btn')
     };
 
@@ -1194,16 +1200,12 @@
     let currentOverlayStyle = OVERLAY_STYLES[overlayStyle] || OVERLAY_STYLES.modern;
 
     function collectStyleElements() {
-      els.pillBtns = root.querySelectorAll('.vop-pill-btn');
+      els.controlsPill = root.querySelector('.vop-controls-pill');
       els.iconBtns = root.querySelectorAll('.vop-icon-btn');
       els.popoverElements = root.querySelectorAll('.vop-popover');
       els.topBar = root.querySelector('.vop-top-bar');
       els.bottomBar = root.querySelector('.vop-bottom-bar');
-      els.pillBtns.forEach((btn) => {
-        btn.addEventListener('mouseenter', () => { btn.style.background = currentOverlayStyle.pillBtnHover; });
-        btn.addEventListener('mouseleave', () => { btn.style.background = currentOverlayStyle.pillBtnBg; });
-      });
-      els.iconBtns.forEach((btn) => {
+      els.iconBtns.forEach(btn => {
         btn.addEventListener('mouseenter', () => {
           if (!btn.classList.contains('active')) btn.style.background = currentOverlayStyle.iconHoverBg;
         });
@@ -2121,6 +2123,9 @@
       });
 
       els.loopBtn.classList.toggle('active', Boolean(video.loop));
+      const isPageFill = activePageFillVideo === video;
+      els.pageFillBtn.innerHTML = isPageFill ? ICONS.pageFillExit : ICONS.pageFill;
+      els.pageFillBtn.classList.toggle('active', isPageFill);
       els.fsBtn.innerHTML = document.fullscreenElement ? ICONS.fullscreenExit : ICONS.fullscreen;
 
       const res = getResolutionLabel(video);
@@ -2156,7 +2161,7 @@
     function syncPosition() {
       if (!video.isConnected || !settings.overlayEnabled) return;
 
-      if (activeFullscreenVideo === video && document.fullscreenElement) {
+      if ((activeFullscreenVideo === video && document.fullscreenElement) || activePageFillVideo === video) {
         root.style.display = 'flex';
         root.style.top = '0px';
         root.style.left = '0px';
@@ -2701,6 +2706,10 @@
       }
     });
 
+    els.pageFillBtn.addEventListener('click', () => {
+      togglePageFill(video);
+    });
+
     els.fsBtn.addEventListener('click', () => {
       toggleFullscreen(video);
     });
@@ -2759,7 +2768,7 @@
 
     // Keyboard shortcuts when overlay is focused
     root.addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyK', 'KeyM', 'KeyF'].includes(e.code)) {
+      if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyK', 'KeyM', 'KeyF', 'KeyT'].includes(e.code)) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -2773,6 +2782,14 @@
           break;
         case 'KeyF':
           toggleFullscreen(video);
+          break;
+        case 'KeyT':
+          togglePageFill(video);
+          break;
+        case 'Escape':
+          if (activePageFillVideo === video && !document.fullscreenElement) {
+            togglePageFill(video, false);
+          }
           break;
         case 'ArrowLeft':
           video.currentTime = Math.max(0, (video.currentTime || 0) - settings.backwardSeekTime);
@@ -2895,6 +2912,9 @@
         speechCaptionText = '';
         unmirrorSpeechSiteSubtitles();
         stopSpeechCapture();
+        if (activePageFillVideo === video) {
+          togglePageFill(video, false);
+        }
         video.classList.remove('vop-hide-native-cues');
         mirroredSiteSubElements.forEach((el) => el.classList.remove('vop-mirrored-site-subtitle'));
         mirroredSiteSubElements.clear();
@@ -2923,6 +2943,82 @@
     overlays.set(video, instance);
     startPositionSyncLoop();
     return instance;
+  }
+
+  function setPageScrollLock(locked) {
+    document.documentElement.classList.toggle('vop-page-fill-lock', locked);
+    if (document.body) {
+      document.body.classList.toggle('vop-page-fill-lock', locked);
+    }
+  }
+
+  function applyIframePageFill(enabled, frameUrl) {
+    if (window.self !== window.top) return;
+    if (activePageFillIframe) {
+      activePageFillIframe.classList.remove('vop-page-fill-iframe');
+      activePageFillIframe = null;
+    }
+    if (!enabled) {
+      setPageScrollLock(false);
+      return;
+    }
+
+    const iframes = Array.from(document.querySelectorAll('iframe'));
+    let target = null;
+    if (frameUrl) {
+      target = iframes.find((f) => f.src === frameUrl || (f.src && frameUrl.startsWith(f.src.split('#')[0])));
+    }
+    if (!target) {
+      target = iframes
+        .filter((f) => {
+          const r = f.getBoundingClientRect();
+          return r.width >= 200 && r.height >= 120;
+        })
+        .sort((a, b) => {
+          const ra = a.getBoundingClientRect();
+          const rb = b.getBoundingClientRect();
+          return (rb.width * rb.height) - (ra.width * ra.height);
+        })[0] || null;
+    }
+
+    if (target) {
+      activePageFillIframe = target;
+      target.classList.add('vop-page-fill-iframe');
+      setPageScrollLock(true);
+    }
+  }
+
+  function togglePageFill(video, forceState) {
+    const shouldEnable = typeof forceState === 'boolean' ? forceState : activePageFillVideo !== video;
+
+    if (activePageFillVideo && activePageFillVideo !== video) {
+      activePageFillVideo.classList.remove('vop-page-fill-video');
+    }
+
+    if (shouldEnable) {
+      activePageFillVideo = video;
+      video.classList.add('vop-page-fill-video');
+      setPageScrollLock(true);
+    } else {
+      video.classList.remove('vop-page-fill-video');
+      if (activePageFillVideo === video) {
+        activePageFillVideo = null;
+      }
+      setPageScrollLock(false);
+    }
+
+    if (window.self !== window.top) {
+      try {
+        chrome.runtime.sendMessage({ action: 'toggleIframePageFill', enabled: shouldEnable }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch (_) {}
+    }
+
+    overlays.forEach((inst) => {
+      inst.syncUI();
+      inst.syncPosition();
+    });
   }
 
   function toggleFullscreen(video) {
@@ -3155,6 +3251,12 @@
         inst.updateOverlayStyle(newOverlayStyle);
       });
       settings.overlayStyle = newOverlayStyle;
+      sendResponse({ success: true });
+      return true;
+    }
+
+    if (message.action === 'applyIframePageFill') {
+      applyIframePageFill(Boolean(message.enabled), message.frameUrl);
       sendResponse({ success: true });
       return true;
     }
