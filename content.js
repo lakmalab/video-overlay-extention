@@ -606,6 +606,10 @@
     }
 
     const text = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/^\uFEFF/, '');
+    const timestampMap = text.match(/^\s*X-TIMESTAMP-MAP\s*=\s*LOCAL:([^,\s]+)\s*,\s*MPEGTS:(\d+)/im);
+    const timestampOffset = timestampMap
+      ? (Number(timestampMap[2]) % 8589934592) / 90000 - parseSubTime(timestampMap[1])
+      : 0;
     const blocks = text.split(/\n{2,}/);
     const cues = [];
 
@@ -621,14 +625,18 @@
       const match = timeLine.match(/(\d{1,2}:?\d{2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*(\d{1,2}:?\d{2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2}[.,]\d{1,3})/);
       if (!match) continue;
 
-      const start = parseSubTime(match[1]);
-      const end = parseSubTime(match[2]);
+      const start = parseSubTime(match[1]) + timestampOffset;
+      const end = parseSubTime(match[2]) + timestampOffset;
       const body = lines.slice(timeLineIdx + 1).join('\n').replace(/<[^>]+>/g, '').trim();
       if (body && Number.isFinite(start) && Number.isFinite(end)) {
         cues.push({ start, end, text: body });
       }
     }
     return cues;
+  }
+
+  function isHlsSubtitleSegmentUrl(url) {
+    return typeof url === 'string' && /\/seg-\d+\.vtt(?:[?#]|$)/i.test(url);
   }
 
   function discoverResourceSubtitleUrls() {
@@ -642,6 +650,7 @@
       const entry = entries[i];
       const url = entry && entry.name;
       if (!url || seen.has(url) || !/^https?:/i.test(url)) continue;
+      if (isHlsSubtitleSegmentUrl(url)) continue;
       if (/\.(js|css|png|jpg|jpeg|webp|gif|svg|woff2?|mp4|m4s|ts|m3u8)(\?|$)/i.test(url)) continue;
       if (/(\.vtt|\.srt|subtitle|caption|timedtext|wyzie|subdl|opensubtitles|\/sub\/|[?&]sub=)/i.test(url)) {
         seen.add(url);
@@ -1225,6 +1234,7 @@
     const recordedSiteCues = [];
     const probedSiteSubUrls = new Set();
     let isProbingSiteSubs = false;
+    let subtitleSelectionGeneration = 0;
     let activeRecordedCue = null;
     let lastSiteSubText = '';
     let delayedSiteSubText = '';
@@ -1385,13 +1395,17 @@
 
         // 2. Cross-origin <track> (track.cues === null) with a src URL: fetch immediately via background
         if (track.cues === null && activeNativeTrackElement && activeNativeTrackElement.src) {
+          if (isHlsSubtitleSegmentUrl(activeNativeTrackElement.src)) {
+            track.mode = 'showing';
+            return;
+          }
           track.mode = 'hidden';
           loadNativeTrackSource(track, activeNativeTrackElement, selectionId);
           return;
         }
 
-        // 3. Readable TextTrackCueList (e.g. dynamic HLS/MSE or loading <track>): keep hidden & wait briefly
-        track.mode = 'hidden';
+        // 3. Keep the track showing while dynamic players load its cues.
+        track.mode = 'showing';
         const waitStartedAt = Date.now();
         const waitForTrackCues = () => {
           if (nativeTrackSelectionId !== selectionId || activeNativeTrack !== track) return;
@@ -1413,10 +1427,10 @@
             return;
           }
           nativeTrackFallbackTimer = null;
-          // If track.cues is a readable list (just no cues yet in current segment), stay in hidden mode
+          // Keep the selected track visible if this segment has no readable cues yet.
           if (track.cues !== null) {
             nativeCueFallback = false;
-            track.mode = 'hidden';
+            track.mode = 'showing';
             return;
           }
           nativeCueFallback = true;
@@ -1562,8 +1576,6 @@
 
       els.nativeTracks.innerHTML = '<div class="vop-cc-status">Scanning native &amp; site subtitles...</div>';
 
-      const siteSubOpts = tracks.length < 2 ? await discoverSiteSubtitlesAsync(video) : [];
-
       // Also probe any network-fetched .vtt/.srt/subtitle URLs from the player
       const resourceUrls = discoverResourceSubtitleUrls().slice(0, 5);
       const networkSubOpts = [];
@@ -1588,6 +1600,9 @@
         }
       }
 
+      // Discover site menu items after network probing so their DOM references are fresh.
+      const siteSubOpts = tracks.length < 2 ? await discoverSiteSubtitlesAsync(video) : [];
+
       if (tracks.length === 0 && siteSubOpts.length === 0 && networkSubOpts.length === 0) {
         els.nativeTracks.innerHTML = '<div class="vop-cc-status">No native or site subtitles found</div>';
         return;
@@ -1603,6 +1618,7 @@
         offBtn.textContent = 'Off';
         offBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          subtitleSelectionGeneration += 1;
           tracks.forEach((t) => { t.mode = 'disabled'; });
           setActiveNativeTrack(null);
           customCues = [];
@@ -1628,6 +1644,7 @@
             : label;
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
+            subtitleSelectionGeneration += 1;
             customCues = [];
             setActiveNativeTrack(track, trackEl);
             tracks.forEach((t, i) => {
@@ -1650,6 +1667,7 @@
           btn.textContent = `${netOpt.label} (${netOpt.cues.length} cues)`;
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
+            subtitleSelectionGeneration += 1;
             tracks.forEach((t) => { t.mode = 'disabled'; });
             setActiveNativeTrack(null);
             customCues = netOpt.cues;
@@ -1667,14 +1685,28 @@
           btn.type = 'button';
           btn.className = `vop-menu-item${opt.isActive ? ' active' : ''}`;
           btn.textContent = opt.label;
-          btn.addEventListener('click', (e) => {
+          btn.addEventListener('click', async (e) => {
             e.stopPropagation();
+            subtitleSelectionGeneration += 1;
+            const currentOptions = await discoverSiteSubtitlesAsync(video);
+            const normalizedLabel = opt.label.trim().replace(/\s+/g, ' ').toLowerCase();
+            const currentOption = currentOptions.find(
+              (candidate) => candidate.label.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedLabel
+            );
+            const targetElement = currentOption && currentOption.element
+              ? currentOption.element
+              : (opt.element && opt.element.isConnected ? opt.element : null);
+            if (!targetElement || !targetElement.isConnected) {
+              showToast(`Could not select ${opt.label}. Reopen the subtitle menu and try again.`);
+              return;
+            }
+
             customCues = [];
             recordedSiteCues.length = 0;
             activeRecordedCue = null;
             probedSiteSubUrls.clear();
             setActiveNativeTrack(null);
-            if (opt.element) opt.element.click();
+            targetElement.click();
             els.ccBtn.classList.toggle('active', !/^(off|none|disable)/i.test(opt.label));
             renderSubtitleCue(true);
             els.ccMenu.classList.remove('open');
@@ -1740,11 +1772,11 @@
       if (urls.length === 0) return;
 
       isProbingSiteSubs = true;
+      const selectionGeneration = subtitleSelectionGeneration;
       const snippet = (liveText || '').replace(/\s+/g, ' ').trim().slice(0, 28).toLowerCase();
 
       (async () => {
         try {
-          let fallbackCues = null;
           for (const url of urls.slice(0, 6)) {
             probedSiteSubUrls.add(url);
             const res = await new Promise((resolve) => {
@@ -1757,18 +1789,18 @@
             const cues = parseSubtitles(res.text);
             if (cues.length === 0) continue;
 
-            if (snippet && cues.some((c) => c.text.replace(/\s+/g, ' ').toLowerCase().includes(snippet))) {
+            if (
+              selectionGeneration === subtitleSelectionGeneration &&
+              customCues.length === 0 &&
+              !activeNativeTrack &&
+              snippet &&
+              cues.some((c) => c.text.replace(/\s+/g, ' ').toLowerCase().includes(snippet))
+            ) {
               customCues = cues;
               els.ccBtn.classList.add('active');
               renderSubtitleCue(true);
               return;
             }
-            if (!fallbackCues) fallbackCues = cues;
-          }
-          if (fallbackCues && customCues.length === 0) {
-            customCues = fallbackCues;
-            els.ccBtn.classList.add('active');
-            renderSubtitleCue(true);
           }
         } finally {
           isProbingSiteSubs = false;
@@ -2015,15 +2047,23 @@
       // 3. Mirror site DOM subtitles (e.g. React/HLS players that render captions in HTML divs)
       const siteSubEls = findSiteSubtitleElements(video);
       if (siteSubEls.length > 0) {
-        siteSubEls.forEach((el) => {
-          el.classList.add('vop-mirrored-site-subtitle');
-          mirroredSiteSubElements.add(el);
-        });
         const liveText = siteSubEls
           .map((el) => (el.innerText || el.textContent || '').trim())
           .filter(Boolean)
           .join('\n')
           .trim();
+
+        if (liveText) {
+          siteSubEls.forEach((el) => {
+            el.classList.add('vop-mirrored-site-subtitle');
+            mirroredSiteSubElements.add(el);
+          });
+        } else {
+          siteSubEls.forEach((el) => {
+            el.classList.remove('vop-mirrored-site-subtitle');
+            mirroredSiteSubElements.delete(el);
+          });
+        }
 
         const now = video.currentTime || 0;
         if (liveText !== lastSiteSubText) {
@@ -2535,6 +2575,7 @@
                     loadBtn.textContent = 'Load';
                     return;
                   }
+                  subtitleSelectionGeneration += 1;
                   customCues = parseSubtitles(dlRes.text);
                   setActiveNativeTrack(null);
                   Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
@@ -2579,6 +2620,7 @@
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
+        subtitleSelectionGeneration += 1;
         customCues = parseSubtitles(String(reader.result || ''));
         setActiveNativeTrack(null);
         Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
