@@ -5,7 +5,8 @@
   "description": "Overlay a custom video player on detected video players in web pages",
   "permissions": [
     "activeTab",
-    "storage"
+    "storage",
+    "downloads"
   ],
   "host_permissions": [
     "<all_urls>"

@@ -1969,27 +1969,43 @@
     // Download video button
     els.downloadBtn.addEventListener('click', () => {
       const src = video.currentSrc || video.src;
-      if (!src) {
-        showToast('No video source URL found.');
-        return;
-      }
-      if (src.startsWith('blob:') || src.startsWith('data:')) {
-        showToast('MSE/HLS stream (blob:) cannot be downloaded directly.');
-        return;
-      }
       const rawTitle = (getVideoTitle(video) || 'video').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '_');
-      const extMatch = src.split('?')[0].match(/\.(mp4|webm|m4v|mov|mkv)$/i);
-      const ext = extMatch ? extMatch[1] : 'mp4';
-      const filename = `${rawTitle || 'video'}.${ext}`;
+      const baseName = rawTitle || 'video';
 
-      showToast('Starting download...');
-      chrome.runtime.sendMessage({ action: 'downloadVideo', url: src, filename }, (res) => {
-        if (chrome.runtime.lastError || !res || res.error) {
-          showToast((res && res.error) || 'Download failed.');
-        } else {
-          showToast(`Downloading ${filename}`);
-        }
-      });
+      const startDownload = (url, ext, doneMsg) => {
+        showToast('Starting download...');
+        chrome.runtime.sendMessage({ action: 'downloadVideo', url, filename: `${baseName}.${ext}` }, (res) => {
+          if (chrome.runtime.lastError || !res || res.error) {
+            const msg = (res && res.error === 'UNSUPPORTED_URL')
+              ? 'Download failed: unsupported URL.'
+              : ((res && res.error) || 'Download failed.');
+            showToast(msg);
+          } else {
+            showToast(doneMsg || `Downloading ${baseName}.${ext}`);
+          }
+        });
+      };
+
+      if (src && !src.startsWith('blob:') && !src.startsWith('data:')) {
+        const extMatch = src.split('?')[0].match(/\.(mp4|webm|m4v|mov|mkv)$/i);
+        startDownload(src, extMatch ? extMatch[1] : 'mp4');
+        return;
+      }
+
+      // blob:/MSE player: fall back to the real media URLs the page has fetched
+      const sources = findStreamSourceUrls();
+      if (sources.direct) {
+        const extMatch = sources.direct.split('?')[0].match(/\.(mp4|webm|m4v|mov|mkv)$/i);
+        startDownload(sources.direct, extMatch ? extMatch[1] : 'mp4', 'Downloading stream source...');
+        return;
+      }
+      if (sources.manifest) {
+        startDownload(sources.manifest, 'm3u8', 'Saved the HLS playlist — convert it with VLC or ffmpeg.');
+        return;
+      }
+      showToast(sources.dash
+        ? 'This stream is DASH-encoded and cannot be saved as a single file.'
+        : 'No downloadable media URL found on this page.');
     });
 
     els.speedMenu.querySelectorAll('.vop-speed-option').forEach((btn) => {

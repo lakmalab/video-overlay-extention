@@ -1,178 +1,118 @@
-# Video Overlay Player - Chrome Extension
+# TopFrame — Video Overlay for Chrome
 
-A Chrome extension that overlays a custom video player on detected video players in web pages.
+<p align="center">
+  <img src="popupImage_dark.png" alt="TopFrame settings popup" width="420">
+</p>
+
+TopFrame overlays a custom player on top of the HTML5 videos found on any webpage — your own controls, a styled subtitle engine with sync tools, buffer preloading, and four visual themes. Nothing is replaced on the site itself; the overlay sits on top and can be ignored or disabled per-domain.
 
 ## Features
 
-- ✅ Automatically detects video players on any webpage
-- 🎬 Custom overlay player with modern UI
-- 🗣️ Optional on-device automatic captions using Chrome's Web Speech API
-- ⚙️ Configurable settings (position, z-index, auto-enable)
-- 🎨 Beautiful gradient design with glass morphism effects
-- 📱 Responsive and mobile-friendly
-- 🔌 Full control via popup menu
-- ✨ **4 Overlay Styles**: Modern, Minimal, Glass, Dark themes
+- 🎬 **Custom overlay player** on any detected `<video>` — play/pause, ±10s seek, speed, fullscreen, loop, zoom/page-fill, and download
+- 💬 **Subtitle engine** — restyle subtitles (size 10–72px, color, background, position), sync them with a ±offset and drag timeline, or load your own SRT/VTT files
+- 🌐 **OpenSubtitles search** built into the subtitles menu, with optional API key
+- 🗣️ **On-device automatic captions** via Chrome's speech recognition (no audio leaves the machine)
+- ⏩ **5-minute buffer prefetch** — range-requests video chunks ahead of playback
+- 🎨 **4 overlay themes**: Modern, Minimal, Glass, Dark
+- ⚙️ **Per-domain control** — ignore any site with one click
+- 📱 Works in all frames, responsive down to small embeds
+
+## Popup at a glance
+
+<p align="center">
+  <img src="popupImage_dark.png" alt="Popup — dark theme" width="240">
+  <img src="popupImage_dark_bluepurple.png" alt="Popup — blue-purple accent" width="240">
+</p>
+
+| Control | What it does |
+|---|---|
+| **Overlay Engine** | Master on/off switch |
+| **Auto-Attach** | Inject the overlay automatically on page load |
+| **Strip Native** | Hide the site's default control bar |
+| **Idle Fade** | Auto-hide the overlay HUD when the mouse is idle |
+| **5m Buffer** | Preload video chunks up to 5 minutes ahead |
+| **Layer Priority** | Normal / Elevated / Max Top z-index presets |
+| **Overlay Style** | Pick one of the 4 visual themes |
+| **Advanced Settings** | Seek amounts, z-index, auto-captions, ignore list |
+| **Ignore domain** | Disable the overlay on the current site (click again to restore) |
+
+The counter and refresh button in the header show how many videos were detected in the current tab.
 
 ## Installation
 
-1. Open Chrome and navigate to `chrome://extensions/`
-2. Enable "Developer mode" (toggle in top-right corner)
-3. Click "Load unpacked"
-4. Select the `video-overlay-extension` folder
-5. The extension is now installed!
+1. Open Chrome and go to `chrome://extensions/`
+2. Enable **Developer mode** (top-right toggle)
+3. Click **Load unpacked**
+4. Select this folder
+5. Visit any page with a video — the overlay appears automatically
 
-## Usage
+> TopFrame requests the `downloads` permission so the download button can hand URLs to Chrome's download manager.
 
-### Basic Use
-- Visit any webpage with a video player
-- The custom overlay will automatically appear when enabled
-- Click the toggle button (👁️) to show/hide the overlay
+## Using the overlay
 
-### Popup Settings
-Click the extension icon in the toolbar to access settings:
+- **Playback** — play/pause, rewind/forward (default 10s, configurable), speed menu (0.5x–2x), loop, fullscreen
+- **Zoom / Aspect** — Fit, Fill (crop), or 125–200% scaling; page-fill expands the video to the whole viewport
+- **Subtitles (CC)** — three tabs:
+  - **Tracks** — pick a native/subtitle track, or generate on-device captions; load external SRT/VTT files
+  - **Search** — query OpenSubtitles by title (optionally with an API key) and load results
+  - **Style** — size slider + stepper (10–72px), background, position, color, plus a **Sync Offset** row and a draggable cue timeline for fine sync adjustments
+- **Download** — saves the video source; for MSE/HLS sites it falls back to the real media URL the page fetched, or saves the HLS playlist for conversion with VLC/ffmpeg
 
-- **Enable Overlay**: Toggle on/off the custom player
-- **Auto-Enable**: Automatically enable on page load
-- **Ignore domain**: Disable the overlay on the current website; click again to restore it
-- **Overlay Position**: Choose where the overlay appears (top-left, top-right, bottom-left, bottom-right, center)
-- **Overlay Priority**: Set z-index to control layering order
-- **Subtitle Style**: Customize subtitle appearance (size, color, background, position)
-- **Automatic Captions**: In the overlay's subtitles menu, choose the spoken language and select **Generate captions**. Chrome may download its language model the first time. Recognition is configured for on-device processing; video audio is not sent to an external transcription service. Requires Chrome 139+ and a video that exposes an audio track. Captions follow interim speech recognition and show a rolling window of up to 12 recent words rather than keeping earlier dialogue on screen; they are not saved as an SRT/VTT file.
-- **Subtitle Sync**: Readable native tracks are rendered by the overlay; standard remote VTT/SRT tracks are fetched if the browser hides their cues. Site caption menus, including YouTube's, are exposed when captions are not published as text tracks. Site-rendered captions can only be styled or synced when their cue timings are available; otherwise load an SRT/VTT file for timing controls.
-- **Overlay Style**: Choose between 4 visual themes:
-  - **Modern** (default): Gradient backgrounds with blur effects
-  - **Minimal**: Clean, flat design with subtle shadows
-  - **Glass**: Frosted glass effect with light transparency
-  - **Dark**: High contrast dark theme
+## Overlay themes
 
-### Overlay Controls
-Once enabled, the overlay provides:
+| Theme | Look | Best for |
+|---|---|---|
+| **Modern** (default) | Gradients, glass blur, indigo accents | Streaming platforms, dark sites |
+| **Minimal** | Flat, subtle shadows, quiet colors | Docs, professional sites |
+| **Glass** | Frosted transparency | Light-themed sites |
+| **Dark** | High contrast, red accent | Media and gaming sites |
 
-- **Play/Pause**: Control video playback
-- **Speed Selector**: Adjust playback speed (0.5x - 2x)
-- **Fullscreen**: Toggle fullscreen mode
-- **Theme Toggle**: Switch between dark/light themes
-- **Quality Selector**: Choose video quality (Auto, 1080p, 720p, etc.)
-
-## File Structure
+## Project structure
 
 ```
 video-overlay-extension/
-├── manifest.json          # Extension configuration
-├── background.js          # Background service worker
-├── content/              # Content script modules (loaded in this order, shared scope)
-│   ├── core.js           # Constants, settings, shared state & helpers
-│   ├── site-dom.js       # Native controls hiding / site DOM detection
-│   ├── prefetch.js       # Buffer prefetcher
-│   ├── subtitles.js      # Subtitle parsing, track discovery, site scraping
-│   ├── overlay.js        # Overlay player DOM & controls
-│   └── player.js         # Scan loop, fullscreen, storage/message listeners
-├── styles.css            # Overlay styling
-├── popup.html            # Settings popup UI
-├── popup.js              # Popup logic
-└── icons/                # Raster icons used by the browser action
-    ├── icon16.png
-    ├── icon48.png
-    └── icon128.png
+├── manifest.json          # Extension configuration (MV3)
+├── background.js          # Service worker: storage defaults, download + subtitle fetching, tab video counts
+├── content/               # Content script modules — loaded in this order, shared scope
+│   ├── core.js            # Constants, settings, shared state & helpers
+│   ├── site-dom.js        # Native controls hiding / site DOM detection
+│   ├── prefetch.js        # Buffer prefetcher
+│   ├── subtitles.js       # SRT/VTT parsing, track discovery, OpenSubtitles & quality scraping
+│   ├── overlay.js         # Overlay player DOM & controls
+│   └── player.js          # Scan loop, fullscreen, storage/message listeners, init
+├── styles.css             # Overlay + popup styling
+├── popup.html / popup.js  # Settings popup UI
+├── icons/                 # Browser action icons (SVG + PNG)
+└── popupImage_*.png       # Popup screenshots used in this README
 ```
 
-## How It Works
-
-1. **Content Script** (`content/` modules):
-   - Scans the page for video elements using multiple selectors
-   - Injects a custom overlay player when enabled
-   - Handles user interactions with overlay controls
-   - Monitors DOM changes for new videos
-   - Applies selected overlay style (Modern, Minimal, Glass, or Dark)
-
-2. **Background Script** (`background.js`):
-   - Manages extension lifecycle
-   - Stores overlay state in Chrome storage
-   - Communicates between popup and content scripts
-
-2. **Background Script** (`background.js`):
-   - Manages extension lifecycle
-   - Stores overlay state in Chrome storage
-   - Communicates between popup and content scripts
-
-3. **Popup** (`popup.html/js`):
-   - Provides settings interface
-   - Allows users to configure overlay behavior
-   - Sends commands to content scripts via messaging API
+**How it fits together:** `content/` modules scan the page and inject the overlay; `background.js` owns storage defaults, performs downloads and cross-origin subtitle fetches, and relays per-tab video counts to the popup; the popup configures everything via `chrome.storage` and messaging.
 
 ## Customization
 
-### Modifying Video Selectors
-Edit `content.js` and update the `CONFIG.videoSelectors` array:
-
-```javascript
-const CONFIG = {
-  videoSelectors: [
-    'video',                    // Standard HTML5 video
-    '.video-player',            # Custom class selector
-    '[data-video]',             # Data attribute selector
-    'iframe[src*="youtube"]',   # YouTube iframes
-    'iframe[src*="vimeo"]'      # Vimeo iframes
-  ]
-};
-```
-
-### Styling the Overlay
-Edit `styles.css` to customize:
-- Colors and gradients
-- Font sizes and styles
-- Animations
-- Responsive breakpoints
+- **Styling** — everything visual lives in `styles.css` (colors, gradients, blur, breakpoints). Themes are defined in `OVERLAY_STYLES` in `content/core.js`.
+- **Defaults** — `DEFAULT_SETTINGS` exists in both `content/core.js` and `background.js`; the background copy seeds fresh installs.
+- **Subtitle defaults** — `DEFAULT_SUB_STYLE` in `content/core.js`.
 
 ## Troubleshooting
 
-**Overlay not appearing?**
-1. Check that "Enable Overlay" is checked in popup settings
-2. Refresh the page after enabling
-3. Ensure no other extensions are blocking the overlay
+- **Overlay not appearing** — check the Overlay Engine toggle, refresh the page, and make sure the site isn't in the ignore list.
+- **Subtitles not syncing** — site-rendered captions can only be styled/synced when their cue timings are exposed; otherwise load the SRT/VTT file directly in the Tracks tab.
+- **Download fails on some sites** — stream URLs on protected sites are often tokenized or expire; this is a site-side limitation.
+- **Captions unavailable** — on-device speech recognition requires Chrome 139+ and a video that exposes an audio track.
 
-**Controls not working?**
-1. Try toggling the overlay off and on again
-2. Clear Chrome storage: `chrome://settings/content/privacy` → Site Settings → Storage → Clear data
-3. Reload the page
+See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for more.
 
-## Overlay Styles Detail
+## Compatibility
 
-### Modern (Default)
-- Gradient backgrounds with smooth transitions
-- Purple/pink accent colors
-- Glass morphism blur effects
-- Best for: Dark-themed websites, streaming platforms
-
-### Minimal
-- Clean, flat design
-- Subtle shadows and borders
-- Light color palette
-- Best for: Professional sites, documentation pages
-
-### Glass
-- Frosted glass effect with light transparency
-- White/light backgrounds
-- Soft blur effects
-- Best for: Light-themed websites, portfolios
-
-### Dark
-- High contrast dark theme
-- Red accent progress bar
-- Deep black backgrounds
-- Best for: Gaming sites, media platforms
-
-## Browser Compatibility
-
-- ✅ Chrome 88+
-- ✅ Edge 88+ (Chromium-based)
-- ❌ Firefox (requires different manifest format)
-- ❌ Safari (requires WebExtension API support)
+- ✅ Chrome / Chromium 88+ (Edge, Brave, etc.)
+- ✅ Chrome 139+ for on-device automatic captions
+- ❌ Firefox / Safari (not ported)
 
 ## License
 
-MIT License - Feel free to modify and distribute!
+MIT — modify and distribute freely.
 
 ---
 
-Made with ❤️ for better video watching experiences
+Made with ❤️ for better video watching

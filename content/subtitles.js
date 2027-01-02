@@ -94,6 +94,41 @@
     return candidates;
   }
 
+  // Find real media URLs the page has fetched over the network. Blob:/MSE players
+  // expose no useful <video>.src, so we inspect the resource timing entries instead.
+  function findStreamSourceUrls() {
+    const result = { direct: null, manifest: null, dash: false };
+    if (typeof performance === 'undefined' || !performance.getEntriesByType) return result;
+    const entries = performance.getEntriesByType('resource') || [];
+    const direct = [];
+    const manifests = [];
+    const seen = new Set();
+
+    entries.forEach((entry) => {
+      const url = entry && entry.name;
+      if (!url || seen.has(url) || !/^https?:/i.test(url)) return;
+      seen.add(url);
+      if (/\.(mp4|webm|m4v|mov|mkv)([?#]|$)/i.test(url)) {
+        direct.push({ url, size: Number(entry.encodedBodySize) || 0, at: entry.startTime || 0 });
+      } else if (/\.m3u8([?#]|$)/i.test(url)) {
+        manifests.push({ url, size: Number(entry.encodedBodySize) || 0, at: entry.startTime || 0 });
+      } else if (/\.mpd([?#]|$)/i.test(url)) {
+        result.dash = true;
+      }
+    });
+
+    const pick = (list) => {
+      if (list.length === 0) return null;
+      // Largest known payload wins; cross-origin entries hide their size (0),
+      // in which case the most recently requested URL is usually the active stream.
+      return list.slice().sort((a, b) => (b.size - a.size) || (b.at - a.at))[0].url;
+    };
+
+    result.direct = pick(direct);
+    result.manifest = pick(manifests);
+    return result;
+  }
+
   function scrapeQualityButtonsFromRoots(roots) {
     const options = [];
     const seen = new Set();
