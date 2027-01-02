@@ -1091,21 +1091,8 @@ iframe.vop-page-fill-iframe {
   overflow: hidden;
 }
 
-video.vop-native-cue-style.vop-native-size-14::cue {
-  font-size: 14px !important;
-}
-
-video.vop-native-cue-style.vop-native-size-18::cue {
-  font-size: 18px !important;
-}
-
-video.vop-native-cue-style.vop-native-size-22::cue {
-  font-size: 22px !important;
-}
-
-video.vop-native-cue-style.vop-native-size-28::cue {
-  font-size: 28px !important;
-}
+/* Font size for native cues is injected dynamically by content/overlay.js
+   (see #vop-sub-cue-style) so any size works, not just fixed presets. */
 
 video.vop-native-cue-style.vop-native-color-white::cue {
   color: #ffffff !important;

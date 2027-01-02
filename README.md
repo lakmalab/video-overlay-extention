@@ -60,7 +60,13 @@ Once enabled, the overlay provides:
 video-overlay-extension/
 ├── manifest.json          # Extension configuration
 ├── background.js          # Background service worker
-├── content.js            # Content script for video detection & overlay injection
+├── content/              # Content script modules (loaded in this order, shared scope)
+│   ├── core.js           # Constants, settings, shared state & helpers
+│   ├── site-dom.js       # Native controls hiding / site DOM detection
+│   ├── prefetch.js       # Buffer prefetcher
+│   ├── subtitles.js      # Subtitle parsing, track discovery, site scraping
+│   ├── overlay.js        # Overlay player DOM & controls
+│   └── player.js         # Scan loop, fullscreen, storage/message listeners
 ├── styles.css            # Overlay styling
 ├── popup.html            # Settings popup UI
 ├── popup.js              # Popup logic
@@ -72,7 +78,7 @@ video-overlay-extension/
 
 ## How It Works
 
-1. **Content Script** (`content.js`):
+1. **Content Script** (`content/` modules):
    - Scans the page for video elements using multiple selectors
    - Injects a custom overlay player when enabled
    - Handles user interactions with overlay controls
