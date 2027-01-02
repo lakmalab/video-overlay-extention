@@ -27,6 +27,8 @@
     pip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z"/></svg>',
     fullscreen: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
     fullscreenExit: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>',
+    pageFill: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10V8h2m8 6v2h-2"/></svg>',
+    pageFillExit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 8v2H7m8 6v-2h2"/></svg>',
     loop: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
     close: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
     cc: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1z"/></svg>',
@@ -101,6 +103,8 @@
   const overlays = new Map(); // HTMLVideoElement -> instance
   const dismissedVideos = new WeakSet();
   let activeFullscreenVideo = null;
+  let activePageFillVideo = null;
+  let activePageFillIframe = null;
   let syncRafId = null;
   let scanTimer = null;
 
@@ -602,6 +606,10 @@
     }
 
     const text = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/^\uFEFF/, '');
+    const timestampMap = text.match(/^\s*X-TIMESTAMP-MAP\s*=\s*LOCAL:([^,\s]+)\s*,\s*MPEGTS:(\d+)/im);
+    const timestampOffset = timestampMap
+      ? (Number(timestampMap[2]) % 8589934592) / 90000 - parseSubTime(timestampMap[1])
+      : 0;
     const blocks = text.split(/\n{2,}/);
     const cues = [];
 
@@ -617,14 +625,18 @@
       const match = timeLine.match(/(\d{1,2}:?\d{2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*(\d{1,2}:?\d{2}:\d{2}[.,]\d{1,3}|\d{1,2}:\d{2}[.,]\d{1,3})/);
       if (!match) continue;
 
-      const start = parseSubTime(match[1]);
-      const end = parseSubTime(match[2]);
+      const start = parseSubTime(match[1]) + timestampOffset;
+      const end = parseSubTime(match[2]) + timestampOffset;
       const body = lines.slice(timeLineIdx + 1).join('\n').replace(/<[^>]+>/g, '').trim();
       if (body && Number.isFinite(start) && Number.isFinite(end)) {
         cues.push({ start, end, text: body });
       }
     }
     return cues;
+  }
+
+  function isHlsSubtitleSegmentUrl(url) {
+    return typeof url === 'string' && /\/seg-\d+\.vtt(?:[?#]|$)/i.test(url);
   }
 
   function discoverResourceSubtitleUrls() {
@@ -638,6 +650,7 @@
       const entry = entries[i];
       const url = entry && entry.name;
       if (!url || seen.has(url) || !/^https?:/i.test(url)) continue;
+      if (isHlsSubtitleSegmentUrl(url)) continue;
       if (/\.(js|css|png|jpg|jpeg|webp|gif|svg|woff2?|mp4|m4s|ts|m3u8)(\?|$)/i.test(url)) continue;
       if (/(\.vtt|\.srt|subtitle|caption|timedtext|wyzie|subdl|opensubtitles|\/sub\/|[?&]sub=)/i.test(url)) {
         seen.add(url);
@@ -687,6 +700,8 @@
     return triggers;
   }
 
+  let cachedDomOpts = null;
+
   async function discoverQualityOptionsAsync(video) {
     const options = [];
     const sources = Array.from(video.querySelectorAll('source'));
@@ -712,8 +727,13 @@
       return roots;
     };
 
+    if (cachedDomOpts) return cachedDomOpts;
+
     let domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
-    if (domOpts.length > 1) return domOpts;
+    if (domOpts.length > 1) {
+      cachedDomOpts = domOpts;
+      return domOpts;
+    }
 
     // Probe site's hidden Settings/Quality button to surface lazy-rendered quality items
     const triggers = findSettingsTriggers(getSearchRoots());
@@ -723,7 +743,7 @@
         await new Promise((r) => setTimeout(r, 90));
         domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
         if (domOpts.length > 1) {
-          // Close menu after scraping if needed? Keep reference to trigger to close on select
+          cachedDomOpts = domOpts;
           return domOpts;
         }
         // Check if a "Quality" submenu button appeared inside settings
@@ -734,7 +754,10 @@
           subQuality.click();
           await new Promise((r) => setTimeout(r, 80));
           domOpts = scrapeQualityButtonsFromRoots(getSearchRoots());
-          if (domOpts.length > 1) return domOpts;
+          if (domOpts.length > 1) {
+            cachedDomOpts = domOpts;
+            return domOpts;
+          }
         }
       } catch (_) {}
     }
@@ -745,22 +768,34 @@
   function scrapeSubtitleButtonsFromRoots(roots) {
     const options = [];
     const seen = new Set();
-    const langNames = /\b(off|none|disable|english|spanish|french|german|portuguese|italian|russian|arabic|hindi|japanese|korean|chinese|dutch|turkish|polish|vietnamese|thai|indonesian|swedish|norwegian|danish|finnish|greek|hebrew|czech|romanian|hungarian|ukrainian|malay|auto|cc|subtitles?)\b/i;
+    const langNames = /^(off|none|english|spanish|español|french|français|german|deutsch|portuguese|português|italian|italiano|russian|русский|arabic|العربية|hindi|हिन्दी|japanese|日本語|korean|한국어|chinese|中文|dutch|nederlands|turkish|türkçe|polish|polski|vietnamese|tiếng việt|thai|indonesian|bahasa|swedish|norwegian|danish|finnish|greek|hebrew|czech|romanian|hungarian|ukrainian|malay|tagalog|bengali|tamil|telugu|urdu|persian)(\s*[\(\[].*[\)\]])?$/i;
 
     roots.forEach((root) => {
       if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
-      root.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="option"], li').forEach((el) => {
+      root.querySelectorAll('button, [role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"], [data-lang], [data-subtitle], [data-language]').forEach((el) => {
         if (el.closest('.vop-overlay')) return;
-        const txt = (el.getAttribute('data-lang') || el.getAttribute('data-subtitle') || el.textContent || '').trim().replace(/\s+/g, ' ');
-        if (!txt || txt.length > 42) return;
-        // Avoid matching quality labels or generic controls
-        if (/^(\d{3,4}p|4k|2k|hd|sd|\d+(\.\d+)?x)$/i.test(txt)) return;
-        if (langNames.test(txt) && !seen.has(txt.toLowerCase())) {
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+
+        const txt = (
+          el.getAttribute('data-lang') ||
+          el.getAttribute('data-language') ||
+          el.getAttribute('data-subtitle') ||
+          el.textContent ||
+          ''
+        ).trim().replace(/\s+/g, ' ');
+        if (!txt || txt.length > 36) return;
+        if (/^(\d{3,4}p|4k|2k|uhd|fhd|hd|sd|\d+(\.\d+)?x|\d+:\d+)$/i.test(txt)) return;
+
+        const inMenu = Boolean(el.closest('[role="menu"], [role="listbox"], .plyr__menu, .vjs-menu, .jw-menu, [class*="subtitle" i], [class*="caption" i]'));
+        const hasTrackAttr = el.hasAttribute('data-lang') || el.hasAttribute('data-language') || el.hasAttribute('data-subtitle') || el.getAttribute('role') === 'menuitemradio';
+        if (!inMenu && !hasTrackAttr) return;
+
+        if ((langNames.test(txt) || hasTrackAttr) && !seen.has(txt.toLowerCase())) {
           seen.add(txt.toLowerCase());
           const isActive =
             el.getAttribute('aria-checked') === 'true' ||
             el.getAttribute('aria-selected') === 'true' ||
-            /active|selected|checked/i.test(el.className || '');
+            /active|selected|checked/i.test(typeof el.className === 'string' ? el.className : '');
           options.push({ type: 'dom', label: txt, element: el, isActive });
         }
       });
@@ -770,12 +805,14 @@
 
   function findSubtitleTriggers(roots) {
     const triggers = [];
+    const seen = new Set();
     roots.forEach((root) => {
       if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
-      root.querySelectorAll('button, [role="button"]').forEach((btn) => {
-        if (btn.closest('.vop-overlay')) return;
+      root.querySelectorAll('button, [role="button"], [role="menuitem"]').forEach((btn) => {
+        if (seen.has(btn) || btn.closest('.vop-overlay')) return;
         const meta = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.getAttribute('data-plyr') || ''} ${typeof btn.className === 'string' ? btn.className : ''} ${btn.textContent || ''}`.toLowerCase();
-        if (/(subtitle|caption|\bcc\b|sub)/.test(meta)) {
+        if (/(subtitle|caption|\bcc\b|\bsub\b)/.test(meta)) {
+          seen.add(btn);
           triggers.push(btn);
         }
       });
@@ -787,10 +824,10 @@
     const items = [];
     roots.forEach((root) => {
       if (!root || !root.querySelectorAll || root.classList?.contains('vop-overlay')) return;
-      root.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"]').forEach((item) => {
+      root.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], button').forEach((item) => {
         if (item.closest('.vop-overlay')) return;
         const label = (item.textContent || '').trim().replace(/\s+/g, ' ');
-        if (/^(subtitles?|captions?)(\s*\/\s*(cc|closed captions?|subtitles?))?(\s|$)/i.test(label)) {
+        if (/^(subtitles?|captions?)(\s*\/\s*(cc|closed captions?|subtitles?))?(\s*\(\d+\))?$/i.test(label)) {
           items.push(item);
         }
       });
@@ -799,18 +836,38 @@
   }
 
   async function discoverSiteSubtitlesAsync(video) {
+    const videoRect = video.getBoundingClientRect();
     const getSearchRoots = () => {
       const roots = [];
-      const hidden = hiddenSiteControlsMap.get(video);
-      if (hidden) hidden.forEach((el) => roots.push(el));
-      if (video.parentElement) roots.push(video.parentElement);
-      const playerRoot = video.closest('#movie_player, .html5-video-player');
-      if (playerRoot) roots.push(playerRoot);
-      Array.from(document.body.children).forEach((el) => {
-        if (!el.classList.contains('vop-overlay') && el !== video) {
-          roots.push(el);
+      const seen = new Set();
+      const addRoot = (r) => {
+        if (r && !seen.has(r) && !r.classList?.contains('vop-overlay') && r !== video) {
+          seen.add(r);
+          roots.push(r);
         }
-      });
+      };
+
+      const hidden = hiddenSiteControlsMap.get(video);
+      if (hidden) hidden.forEach(addRoot);
+
+      // Only walk up containers that closely wrap the video player (not the whole page layout)
+      let curr = video.parentElement;
+      let depth = 0;
+      while (curr && depth < 6 && curr !== document.body && curr !== document.documentElement) {
+        const r = curr.getBoundingClientRect();
+        if (r.width <= videoRect.width + 80 && r.height <= videoRect.height + 120) {
+          addRoot(curr);
+          if (curr.shadowRoot) addRoot(curr.shadowRoot);
+        }
+        curr = curr.parentElement;
+        depth++;
+      }
+
+      const playerRoot = video.closest('#movie_player, .html5-video-player, .plyr, .video-js, .jwplayer');
+      if (playerRoot) addRoot(playerRoot);
+
+      // Only check floating ARIA menus/listboxes on body (not unrelated page sections)
+      document.body.querySelectorAll(':scope > [role="menu"], :scope > [role="listbox"], :scope > [data-radix-popper-content-wrapper]').forEach(addRoot);
       return roots;
     };
 
@@ -821,7 +878,7 @@
     for (const trigger of ccTriggers.slice(0, 3)) {
       try {
         trigger.click();
-        await new Promise((r) => setTimeout(r, 90));
+        await new Promise((r) => setTimeout(r, 110));
         domOpts = scrapeSubtitleButtonsFromRoots(getSearchRoots());
         if (domOpts.length > 1) return domOpts;
       } catch (_) {}
@@ -832,18 +889,18 @@
     for (const trigger of settingsTriggers.slice(0, 2)) {
       try {
         trigger.click();
-        await new Promise((r) => setTimeout(r, 90));
+        await new Promise((r) => setTimeout(r, 110));
         const subMenuBtn = findSubtitleMenuItems(getSearchRoots())[0];
         if (subMenuBtn) {
           subMenuBtn.click();
-          await new Promise((r) => setTimeout(r, 80));
+          await new Promise((r) => setTimeout(r, 90));
           domOpts = scrapeSubtitleButtonsFromRoots(getSearchRoots());
           if (domOpts.length > 1) return domOpts;
         }
       } catch (_) {}
     }
 
-    return domOpts;
+    return domOpts.length > 1 ? domOpts : [];
   }
 
   function createOverlayForVideo(video) {
@@ -920,31 +977,39 @@
             <div class="vop-menu-wrap vop-cc-wrap">
               <button class="vop-icon-btn vop-cc-btn" title="Subtitles &amp; OpenSubtitles" type="button">${ICONS.cc}</button>
               <div class="vop-popover vop-cc-popover">
-                <button class="vop-mini-btn vop-sub-settings-toggle" type="button" aria-expanded="false">Subtitle settings</button>
-                <div class="vop-cc-section">
-                  <div class="vop-popover-title">Automatic Captions (On-Device)</div>
-                  <div class="vop-cc-search-row">
-                    <select class="vop-select vop-speech-language" aria-label="Caption language">
-                      <option value="en-US">English</option>
-                      <option value="es-ES">Spanish</option>
-                      <option value="fr-FR">French</option>
-                      <option value="de-DE">German</option>
-                      <option value="pt-BR">Portuguese</option>
-                      <option value="hi-IN">Hindi</option>
-                      <option value="ja-JP">Japanese</option>
-                      <option value="ko-KR">Korean</option>
-                      <option value="zh-CN">Chinese</option>
-                    </select>
-                    <button class="vop-mini-btn vop-speech-toggle" type="button">Generate captions</button>
-                  </div>
-                  <div class="vop-cc-status vop-speech-status" aria-live="polite">Audio is processed locally by Chrome.</div>
+                <div class="vop-cc-tabs" role="tablist">
+                  <button class="vop-cc-tab active" data-cc-tab="tracks" type="button" role="tab">Tracks</button>
+                  <button class="vop-cc-tab" data-cc-tab="search" type="button" role="tab">Search</button>
+                  <button class="vop-cc-tab" data-cc-tab="style" type="button" role="tab">Style</button>
                 </div>
-                <div class="vop-cc-section">
-                  <div class="vop-popover-title">Native Subtitles</div>
+
+                <div class="vop-cc-panel active" data-cc-panel="tracks">
                   <div class="vop-native-tracks"></div>
+                  <div class="vop-cc-search-row" style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);">
+                    <button class="vop-mini-btn vop-local-sub-btn" type="button" style="width:100%;">Load .SRT / .VTT File</button>
+                    <input class="vop-local-sub-input" type="file" accept=".srt,.vtt" style="display:none;">
+                  </div>
+                  <div class="vop-cc-section" style="padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);border-bottom:none;padding-bottom:0;">
+                    <div class="vop-popover-title">Live Speech Captions</div>
+                    <div class="vop-cc-search-row">
+                      <select class="vop-select vop-speech-language" aria-label="Caption language">
+                        <option value="en-US">English</option>
+                        <option value="es-ES">Spanish</option>
+                        <option value="fr-FR">French</option>
+                        <option value="de-DE">German</option>
+                        <option value="pt-BR">Portuguese</option>
+                        <option value="hi-IN">Hindi</option>
+                        <option value="ja-JP">Japanese</option>
+                        <option value="ko-KR">Korean</option>
+                        <option value="zh-CN">Chinese</option>
+                      </select>
+                      <button class="vop-mini-btn vop-speech-toggle" type="button">Generate</button>
+                    </div>
+                    <div class="vop-cc-status vop-speech-status" aria-live="polite">On-device Chrome speech</div>
+                  </div>
                 </div>
-                <div class="vop-cc-section">
-                  <div class="vop-popover-title">OpenSubtitles Search</div>
+
+                <div class="vop-cc-panel" data-cc-panel="search">
                   <div class="vop-cc-search-row">
                     <input class="vop-input vop-os-query" type="text" placeholder="Movie or show title...">
                     <select class="vop-select vop-os-lang">
@@ -969,14 +1034,9 @@
                   <div class="vop-cc-status vop-os-status"></div>
                   <div class="vop-cc-results vop-os-results"></div>
                 </div>
-                <div class="vop-cc-section">
-                  <div class="vop-cc-search-row">
-                    <button class="vop-mini-btn vop-local-sub-btn" type="button">Load .SRT / .VTT</button>
-                    <input class="vop-local-sub-input" type="file" accept=".srt,.vtt" style="display:none;">
-                  </div>
-                </div>
-                <div class="vop-cc-section vop-sub-settings">
-                  <div class="vop-popover-title">Subtitle Sync</div>
+
+                <div class="vop-cc-panel" data-cc-panel="style">
+                  <div class="vop-popover-title">Sync Offset</div>
                   <div class="vop-cc-sync-row">
                     <div class="vop-sub-delay-controls">
                       <button class="vop-mini-btn vop-sub-delay-minus" type="button">-0.5s</button>
@@ -994,16 +1054,25 @@
                     </label>
                     <button class="vop-mini-btn vop-sub-delay-reset" type="button" title="Reset subtitle delay">Reset</button>
                   </div>
-                  <div class="vop-popover-title">Subtitle Style</div>
+                  <div class="vop-popover-title">Appearance</div>
                   <div class="vop-cc-style-grid">
                     <div class="vop-cc-style-item">
                       <span>Size</span>
-                      <select class="vop-select vop-sub-size">
-                        <option value="14">Small (14px)</option>
-                        <option value="18" selected>Medium (18px)</option>
-                        <option value="22">Large (22px)</option>
-                        <option value="28">XL (28px)</option>
-                      </select>
+                      <div class="vop-sub-size-controls">
+                        <button class="vop-mini-btn vop-sub-size-minus" type="button" aria-label="Decrease size">−</button>
+                        <span class="vop-sub-size-display">18px</span>
+                        <button class="vop-mini-btn vop-sub-size-plus" type="button" aria-label="Increase size">+</button>
+                        <label class="vop-sub-size-step-label">Step
+                          <select class="vop-select vop-sub-size-step" aria-label="Subtitle size adjustment step">
+                            <option value="1">1px</option>
+                            <option value="2" selected>2px</option>
+                            <option value="5">5px</option>
+                            <option value="10">10px</option>
+                          </select>
+                        </label>
+                      </div>
+                      <input class="vop-sub-size-slider" type="range" min="10" max="72" step="1" value="18" aria-label="Subtitle size">
+                      <button class="vop-mini-btn vop-sub-size-reset" type="button" title="Reset subtitle size">Reset</button>
                     </div>
                     <div class="vop-cc-style-item">
                       <span>Background</span>
@@ -1070,6 +1139,7 @@
               </div>
             </div>
             </div>
+            <button class="vop-icon-btn vop-page-fill-btn" title="Fill Page (T)" type="button">${ICONS.pageFill}</button>
             <button class="vop-icon-btn vop-fs-btn" title="Fullscreen (F)" type="button">${ICONS.fullscreen}</button>
           </div>
         </div>
@@ -1112,6 +1182,8 @@
       durationTime: root.querySelector('.vop-duration-time'),
       ccBtn: root.querySelector('.vop-cc-btn'),
       ccMenu: root.querySelector('.vop-cc-popover'),
+      ccTabs: root.querySelectorAll('.vop-cc-tab'),
+      ccPanels: root.querySelectorAll('.vop-cc-panel'),
       nativeTracks: root.querySelector('.vop-native-tracks'),
       speechLanguage: root.querySelector('.vop-speech-language'),
       speechToggle: root.querySelector('.vop-speech-toggle'),
@@ -1131,9 +1203,12 @@
       subDelayReset: root.querySelector('.vop-sub-delay-reset'),
       subDelayStep: root.querySelector('.vop-sub-delay-step'),
       subOffset: root.querySelector('.vop-sub-offset'),
-      subSettingsToggle: root.querySelector('.vop-sub-settings-toggle'),
-      subSettings: root.querySelector('.vop-sub-settings'),
-      subSize: root.querySelector('.vop-sub-size'),
+      subSizeMinus: root.querySelector('.vop-sub-size-minus'),
+      subSizePlus: root.querySelector('.vop-sub-size-plus'),
+      subSizeDisplay: root.querySelector('.vop-sub-size-display'),
+      subSizeStep: root.querySelector('.vop-sub-size-step'),
+      subSizeSlider: root.querySelector('.vop-sub-size-slider'),
+      subSizeReset: root.querySelector('.vop-sub-size-reset'),
       subBg: root.querySelector('.vop-sub-bg'),
       subPos: root.querySelector('.vop-sub-pos'),
       subColorDots: root.querySelectorAll('.vop-color-dot'),
@@ -1149,6 +1224,7 @@
       speedWrap: root.querySelector('.vop-speed-wrap'),
       speedBtn: root.querySelector('.vop-speed-btn'),
       speedMenu: root.querySelector('.vop-speed-menu'),
+      pageFillBtn: root.querySelector('.vop-page-fill-btn'),
       fsBtn: root.querySelector('.vop-fs-btn')
     };
 
@@ -1172,6 +1248,7 @@
     const recordedSiteCues = [];
     const probedSiteSubUrls = new Set();
     let isProbingSiteSubs = false;
+    let subtitleSelectionGeneration = 0;
     let activeRecordedCue = null;
     let lastSiteSubText = '';
     let delayedSiteSubText = '';
@@ -1194,16 +1271,12 @@
     let currentOverlayStyle = OVERLAY_STYLES[overlayStyle] || OVERLAY_STYLES.modern;
 
     function collectStyleElements() {
-      els.pillBtns = root.querySelectorAll('.vop-pill-btn');
+      els.controlsPill = root.querySelector('.vop-controls-pill');
       els.iconBtns = root.querySelectorAll('.vop-icon-btn');
       els.popoverElements = root.querySelectorAll('.vop-popover');
       els.topBar = root.querySelector('.vop-top-bar');
       els.bottomBar = root.querySelector('.vop-bottom-bar');
-      els.pillBtns.forEach((btn) => {
-        btn.addEventListener('mouseenter', () => { btn.style.background = currentOverlayStyle.pillBtnHover; });
-        btn.addEventListener('mouseleave', () => { btn.style.background = currentOverlayStyle.pillBtnBg; });
-      });
-      els.iconBtns.forEach((btn) => {
+      els.iconBtns.forEach(btn => {
         btn.addEventListener('mouseenter', () => {
           if (!btn.classList.contains('active')) btn.style.background = currentOverlayStyle.iconHoverBg;
         });
@@ -1280,7 +1353,6 @@
         'vop-native-pos-low', 'vop-native-pos-default', 'vop-native-pos-high'
       );
       video.classList.add(
-        `vop-native-size-${[14, 18, 22, 28].includes(Number(subStyle.fontSize)) ? subStyle.fontSize : 18}`,
         `vop-native-color-${{
           '#ffffff': 'white',
           '#fde047': 'yellow',
@@ -1294,6 +1366,15 @@
         }[subStyle.bg] || 'dark'}`,
         `vop-native-pos-${{ 44: 'low', 72: 'default', 110: 'high' }[Number(subStyle.bottom)] || 'default'}`
       );
+      // Support arbitrary font sizes for native ::cue rendering (not just 14/18/22/28)
+      let cueStyle = document.getElementById('vop-sub-cue-style');
+      if (!cueStyle) {
+        cueStyle = document.createElement('style');
+        cueStyle.id = 'vop-sub-cue-style';
+        (document.head || document.documentElement).appendChild(cueStyle);
+      }
+      cueStyle.textContent = `video.vop-native-cue-style::cue { font-size: ${Number(subStyle.fontSize) || 18}px !important; }`;
+
       els.subtitleDisplay.style.fontSize = `${subStyle.fontSize}px`;
       els.subtitleDisplay.style.color = subStyle.color;
       els.subtitleDisplay.style.background = subStyle.bg;
@@ -1302,7 +1383,8 @@
         ? '0 2px 4px #000, 0 0 8px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000'
         : '0 1px 4px rgba(0, 0, 0, 0.9)';
 
-      els.subSize.value = String(subStyle.fontSize);
+      els.subSizeDisplay.textContent = `${subStyle.fontSize}px`;
+      if (els.subSizeSlider) els.subSizeSlider.value = String(subStyle.fontSize);
       els.subBg.value = subStyle.bg;
       els.subPos.value = String(subStyle.bottom);
       els.subColorDots.forEach((dot) => {
@@ -1336,13 +1418,17 @@
 
         // 2. Cross-origin <track> (track.cues === null) with a src URL: fetch immediately via background
         if (track.cues === null && activeNativeTrackElement && activeNativeTrackElement.src) {
+          if (isHlsSubtitleSegmentUrl(activeNativeTrackElement.src)) {
+            track.mode = 'showing';
+            return;
+          }
           track.mode = 'hidden';
           loadNativeTrackSource(track, activeNativeTrackElement, selectionId);
           return;
         }
 
-        // 3. Readable TextTrackCueList (e.g. dynamic HLS/MSE or loading <track>): keep hidden & wait briefly
-        track.mode = 'hidden';
+        // 3. Keep the track showing while dynamic players load its cues.
+        track.mode = 'showing';
         const waitStartedAt = Date.now();
         const waitForTrackCues = () => {
           if (nativeTrackSelectionId !== selectionId || activeNativeTrack !== track) return;
@@ -1364,10 +1450,10 @@
             return;
           }
           nativeTrackFallbackTimer = null;
-          // If track.cues is a readable list (just no cues yet in current segment), stay in hidden mode
+          // Keep the selected track visible if this segment has no readable cues yet.
           if (track.cues !== null) {
             nativeCueFallback = false;
-            track.mode = 'hidden';
+            track.mode = 'showing';
             return;
           }
           nativeCueFallback = true;
@@ -1490,15 +1576,57 @@
       syncPosition();
     }
 
+    const cachedNetworkSubTracks = new Map(); // url -> { label, cues }
+
+    function inferSubtitleLabelFromUrl(url, idx) {
+      try {
+        const u = new URL(url);
+        const langParam = u.searchParams.get('lang') || u.searchParams.get('language') || u.searchParams.get('srclang') || u.searchParams.get('sub');
+        const fileName = u.pathname.split('/').pop() || '';
+        const cleanFile = fileName.replace(/\.(vtt|srt|json)$/i, '');
+        if (langParam && langParam.length <= 16) return `Stream Sub (${langParam.toUpperCase()})`;
+        if (cleanFile && cleanFile.length <= 24) return `Stream Sub (${cleanFile})`;
+      } catch (_) {}
+      return `Stream Subtitle ${idx + 1}`;
+    }
+
     async function renderNativeTracks() {
-      // Ensure any <track> elements are registered on video.textTracks
+      // Filter to actual subtitle/caption tracks (ignore metadata/chapters/thumbnails)
       const trackEls = Array.from(video.querySelectorAll('track'));
-      const tracks = Array.from(video.textTracks || []);
+      const tracks = Array.from(video.textTracks || []).filter(
+        (t) => !t.kind || t.kind === 'subtitles' || t.kind === 'captions'
+      );
 
-      els.nativeTracks.innerHTML = '<div class="vop-cc-status">Checking tracks...</div>';
-      const siteSubOpts = tracks.length === 0 ? await discoverSiteSubtitlesAsync(video) : [];
+      els.nativeTracks.innerHTML = '<div class="vop-cc-status">Scanning native &amp; site subtitles...</div>';
 
-      if (tracks.length === 0 && siteSubOpts.length === 0) {
+      // Also probe any network-fetched .vtt/.srt/subtitle URLs from the player
+      const resourceUrls = discoverResourceSubtitleUrls().slice(0, 5);
+      const networkSubOpts = [];
+      for (let i = 0; i < resourceUrls.length; i++) {
+        const url = resourceUrls[i];
+        if (cachedNetworkSubTracks.has(url)) {
+          const cached = cachedNetworkSubTracks.get(url);
+          if (cached && cached.cues.length > 0) networkSubOpts.push({ url, ...cached });
+          continue;
+        }
+        const res = await new Promise((resolve) => {
+          chrome.runtime.sendMessage({ action: 'fetchSubtitleTrack', url }, (r) => {
+            if (chrome.runtime.lastError) resolve(null);
+            else resolve(r);
+          });
+        });
+        const cues = res && res.text ? parseSubtitles(res.text) : [];
+        const entry = { label: inferSubtitleLabelFromUrl(url, i), cues };
+        cachedNetworkSubTracks.set(url, entry);
+        if (cues.length > 0) {
+          networkSubOpts.push({ url, ...entry });
+        }
+      }
+
+      // Discover site menu items after network probing so their DOM references are fresh.
+      const siteSubOpts = tracks.length < 2 ? await discoverSiteSubtitlesAsync(video) : [];
+
+      if (tracks.length === 0 && siteSubOpts.length === 0 && networkSubOpts.length === 0) {
         els.nativeTracks.innerHTML = '<div class="vop-cc-status">No native or site subtitles found</div>';
         return;
       }
@@ -1513,6 +1641,7 @@
         offBtn.textContent = 'Off';
         offBtn.addEventListener('click', (e) => {
           e.stopPropagation();
+          subtitleSelectionGeneration += 1;
           tracks.forEach((t) => { t.mode = 'disabled'; });
           setActiveNativeTrack(null);
           customCues = [];
@@ -1538,11 +1667,33 @@
             : label;
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
+            subtitleSelectionGeneration += 1;
             customCues = [];
             setActiveNativeTrack(track, trackEl);
             tracks.forEach((t, i) => {
               if (i !== idx) t.mode = 'disabled';
             });
+            els.ccBtn.classList.add('active');
+            renderSubtitleCue(true);
+            renderNativeTracks();
+          });
+          els.nativeTracks.appendChild(btn);
+        });
+      }
+
+      if (networkSubOpts.length > 0) {
+        networkSubOpts.forEach((netOpt) => {
+          const isLoaded = customCues === netOpt.cues;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `vop-menu-item${isLoaded ? ' active' : ''}`;
+          btn.textContent = `${netOpt.label} (${netOpt.cues.length} cues)`;
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            subtitleSelectionGeneration += 1;
+            tracks.forEach((t) => { t.mode = 'disabled'; });
+            setActiveNativeTrack(null);
+            customCues = netOpt.cues;
             els.ccBtn.classList.add('active');
             renderSubtitleCue(true);
             renderNativeTracks();
@@ -1557,16 +1708,32 @@
           btn.type = 'button';
           btn.className = `vop-menu-item${opt.isActive ? ' active' : ''}`;
           btn.textContent = opt.label;
-          btn.addEventListener('click', (e) => {
+          btn.addEventListener('click', async (e) => {
             e.stopPropagation();
+            subtitleSelectionGeneration += 1;
+            const currentOptions = await discoverSiteSubtitlesAsync(video);
+            const normalizedLabel = opt.label.trim().replace(/\s+/g, ' ').toLowerCase();
+            const currentOption = currentOptions.find(
+              (candidate) => candidate.label.trim().replace(/\s+/g, ' ').toLowerCase() === normalizedLabel
+            );
+            const targetElement = currentOption && currentOption.element
+              ? currentOption.element
+              : (opt.element && opt.element.isConnected ? opt.element : null);
+            if (!targetElement || !targetElement.isConnected) {
+              showToast(`Could not select ${opt.label}. Reopen the subtitle menu and try again.`);
+              return;
+            }
+
             customCues = [];
             recordedSiteCues.length = 0;
             activeRecordedCue = null;
             probedSiteSubUrls.clear();
             setActiveNativeTrack(null);
-            if (opt.element) opt.element.click();
+            tracks.forEach((t) => { t.mode = 'disabled'; });
+            targetElement.click();
             els.ccBtn.classList.toggle('active', !/^(off|none|disable)/i.test(opt.label));
             renderSubtitleCue(true);
+            renderNativeTracks();
             els.ccMenu.classList.remove('open');
             root.classList.remove('vop-sub-timeline-open');
           });
@@ -1630,11 +1797,11 @@
       if (urls.length === 0) return;
 
       isProbingSiteSubs = true;
+      const selectionGeneration = subtitleSelectionGeneration;
       const snippet = (liveText || '').replace(/\s+/g, ' ').trim().slice(0, 28).toLowerCase();
 
       (async () => {
         try {
-          let fallbackCues = null;
           for (const url of urls.slice(0, 6)) {
             probedSiteSubUrls.add(url);
             const res = await new Promise((resolve) => {
@@ -1647,18 +1814,18 @@
             const cues = parseSubtitles(res.text);
             if (cues.length === 0) continue;
 
-            if (snippet && cues.some((c) => c.text.replace(/\s+/g, ' ').toLowerCase().includes(snippet))) {
+            if (
+              selectionGeneration === subtitleSelectionGeneration &&
+              customCues.length === 0 &&
+              !activeNativeTrack &&
+              snippet &&
+              cues.some((c) => c.text.replace(/\s+/g, ' ').toLowerCase().includes(snippet))
+            ) {
               customCues = cues;
               els.ccBtn.classList.add('active');
               renderSubtitleCue(true);
               return;
             }
-            if (!fallbackCues) fallbackCues = cues;
-          }
-          if (fallbackCues && customCues.length === 0) {
-            customCues = fallbackCues;
-            els.ccBtn.classList.add('active');
-            renderSubtitleCue(true);
           }
         } finally {
           isProbingSiteSubs = false;
@@ -1905,15 +2072,23 @@
       // 3. Mirror site DOM subtitles (e.g. React/HLS players that render captions in HTML divs)
       const siteSubEls = findSiteSubtitleElements(video);
       if (siteSubEls.length > 0) {
-        siteSubEls.forEach((el) => {
-          el.classList.add('vop-mirrored-site-subtitle');
-          mirroredSiteSubElements.add(el);
-        });
         const liveText = siteSubEls
           .map((el) => (el.innerText || el.textContent || '').trim())
           .filter(Boolean)
           .join('\n')
           .trim();
+
+        if (liveText) {
+          siteSubEls.forEach((el) => {
+            el.classList.add('vop-mirrored-site-subtitle');
+            mirroredSiteSubElements.add(el);
+          });
+        } else {
+          siteSubEls.forEach((el) => {
+            el.classList.remove('vop-mirrored-site-subtitle');
+            mirroredSiteSubElements.delete(el);
+          });
+        }
 
         const now = video.currentTime || 0;
         if (liveText !== lastSiteSubText) {
@@ -2121,13 +2296,16 @@
       });
 
       els.loopBtn.classList.toggle('active', Boolean(video.loop));
+      const isPageFill = activePageFillVideo === video;
+      els.pageFillBtn.innerHTML = isPageFill ? ICONS.pageFillExit : ICONS.pageFill;
+      els.pageFillBtn.classList.toggle('active', isPageFill);
       els.fsBtn.innerHTML = document.fullscreenElement ? ICONS.fullscreenExit : ICONS.fullscreen;
 
       const res = getResolutionLabel(video);
       if (res) {
         els.badge.textContent = res;
         els.badge.style.display = 'inline-flex';
-        if (els.qualityBtnLabel.textContent === 'HD') {
+        if (!selectedQualityLabel) {
           els.qualityBtnLabel.textContent = res;
         }
       }
@@ -2156,7 +2334,7 @@
     function syncPosition() {
       if (!video.isConnected || !settings.overlayEnabled) return;
 
-      if (activeFullscreenVideo === video && document.fullscreenElement) {
+      if ((activeFullscreenVideo === video && document.fullscreenElement) || activePageFillVideo === video) {
         root.style.display = 'flex';
         root.style.top = '0px';
         root.style.left = '0px';
@@ -2340,7 +2518,8 @@
           }
         });
         els.ccMenu.classList.add('open');
-        if (els.subSettingsToggle.getAttribute('aria-expanded') === 'true') {
+        const activeTab = root.querySelector('.vop-cc-tab.active');
+        if (activeTab && activeTab.dataset.ccTab === 'style') {
           root.classList.add('vop-sub-timeline-open');
           renderSubtitleTimeline(true);
         }
@@ -2421,6 +2600,7 @@
                     loadBtn.textContent = 'Load';
                     return;
                   }
+                  subtitleSelectionGeneration += 1;
                   customCues = parseSubtitles(dlRes.text);
                   setActiveNativeTrack(null);
                   Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
@@ -2465,6 +2645,7 @@
       if (!file) return;
       const reader = new FileReader();
       reader.onload = () => {
+        subtitleSelectionGeneration += 1;
         customCues = parseSubtitles(String(reader.result || ''));
         setActiveNativeTrack(null);
         Array.from(video.textTracks || []).forEach((t) => { t.mode = 'disabled'; });
@@ -2607,14 +2788,16 @@
       renderSubtitleTimeline(true);
     });
 
-    els.subSettingsToggle.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isExpanded = els.subSettingsToggle.getAttribute('aria-expanded') === 'true';
-      const willExpand = !isExpanded;
-      els.subSettingsToggle.setAttribute('aria-expanded', String(willExpand));
-      els.subSettings.classList.toggle('open', willExpand);
-      root.classList.toggle('vop-sub-timeline-open', willExpand && els.ccMenu.classList.contains('open'));
-      renderSubtitleTimeline(true);
+    els.ccTabs.forEach((tabBtn) => {
+      tabBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const targetTab = tabBtn.dataset.ccTab;
+        els.ccTabs.forEach((b) => b.classList.toggle('active', b === tabBtn));
+        els.ccPanels.forEach((p) => p.classList.toggle('active', p.dataset.ccPanel === targetTab));
+        const showTimeline = targetTab === 'style' && els.ccMenu.classList.contains('open');
+        root.classList.toggle('vop-sub-timeline-open', showTimeline);
+        if (showTimeline) renderSubtitleTimeline(true);
+      });
     });
 
     // Subtitle style controls
@@ -2625,9 +2808,47 @@
       });
     }
 
-    els.subSize.addEventListener('change', (e) => {
+    const SUB_SIZE_MIN = 10;
+    const SUB_SIZE_MAX = 72;
+    const SUB_SIZE_DEFAULT = 18;
+
+    function getSubtitleSizeStep() {
+      return parseInt(els.subSizeStep.value, 10) || 2;
+    }
+
+    function updateSubtitleSize(delta) {
+      const currentSize = Number(subStyle.fontSize) || SUB_SIZE_DEFAULT;
+      const newSize = Math.max(SUB_SIZE_MIN, Math.min(SUB_SIZE_MAX, Math.round(currentSize) + delta));
+      saveSubStyle({ fontSize: newSize });
+    }
+
+    els.subSizeMinus.addEventListener('click', (e) => {
       e.stopPropagation();
-      saveSubStyle({ fontSize: parseInt(els.subSize.value, 10) || 18 });
+      updateSubtitleSize(-getSubtitleSizeStep());
+    });
+
+    els.subSizePlus.addEventListener('click', (e) => {
+      e.stopPropagation();
+      updateSubtitleSize(getSubtitleSizeStep());
+    });
+
+    els.subSizeReset.addEventListener('click', (e) => {
+      e.stopPropagation();
+      saveSubStyle({ fontSize: SUB_SIZE_DEFAULT });
+    });
+
+    els.subSizeStep.addEventListener('change', (e) => {
+      e.stopPropagation();
+    });
+
+    els.subSizeSlider.addEventListener('input', (e) => {
+      e.stopPropagation();
+      els.subSizeDisplay.textContent = `${els.subSizeSlider.value}px`;
+    });
+
+    els.subSizeSlider.addEventListener('change', (e) => {
+      e.stopPropagation();
+      saveSubStyle({ fontSize: parseInt(els.subSizeSlider.value, 10) || SUB_SIZE_DEFAULT });
     });
 
     els.subBg.addEventListener('change', (e) => {
@@ -2701,6 +2922,10 @@
       }
     });
 
+    els.pageFillBtn.addEventListener('click', () => {
+      togglePageFill(video);
+    });
+
     els.fsBtn.addEventListener('click', () => {
       toggleFullscreen(video);
     });
@@ -2759,7 +2984,7 @@
 
     // Keyboard shortcuts when overlay is focused
     root.addEventListener('keydown', (e) => {
-      if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyK', 'KeyM', 'KeyF'].includes(e.code)) {
+      if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyK', 'KeyM', 'KeyF', 'KeyT'].includes(e.code)) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -2773,6 +2998,14 @@
           break;
         case 'KeyF':
           toggleFullscreen(video);
+          break;
+        case 'KeyT':
+          togglePageFill(video);
+          break;
+        case 'Escape':
+          if (activePageFillVideo === video && !document.fullscreenElement) {
+            togglePageFill(video, false);
+          }
           break;
         case 'ArrowLeft':
           video.currentTime = Math.max(0, (video.currentTime || 0) - settings.backwardSeekTime);
@@ -2895,6 +3128,9 @@
         speechCaptionText = '';
         unmirrorSpeechSiteSubtitles();
         stopSpeechCapture();
+        if (activePageFillVideo === video) {
+          togglePageFill(video, false);
+        }
         video.classList.remove('vop-hide-native-cues');
         mirroredSiteSubElements.forEach((el) => el.classList.remove('vop-mirrored-site-subtitle'));
         mirroredSiteSubElements.clear();
@@ -2923,6 +3159,82 @@
     overlays.set(video, instance);
     startPositionSyncLoop();
     return instance;
+  }
+
+  function setPageScrollLock(locked) {
+    document.documentElement.classList.toggle('vop-page-fill-lock', locked);
+    if (document.body) {
+      document.body.classList.toggle('vop-page-fill-lock', locked);
+    }
+  }
+
+  function applyIframePageFill(enabled, frameUrl) {
+    if (window.self !== window.top) return;
+    if (activePageFillIframe) {
+      activePageFillIframe.classList.remove('vop-page-fill-iframe');
+      activePageFillIframe = null;
+    }
+    if (!enabled) {
+      setPageScrollLock(false);
+      return;
+    }
+
+    const iframes = Array.from(document.querySelectorAll('iframe'));
+    let target = null;
+    if (frameUrl) {
+      target = iframes.find((f) => f.src === frameUrl || (f.src && frameUrl.startsWith(f.src.split('#')[0])));
+    }
+    if (!target) {
+      target = iframes
+        .filter((f) => {
+          const r = f.getBoundingClientRect();
+          return r.width >= 200 && r.height >= 120;
+        })
+        .sort((a, b) => {
+          const ra = a.getBoundingClientRect();
+          const rb = b.getBoundingClientRect();
+          return (rb.width * rb.height) - (ra.width * ra.height);
+        })[0] || null;
+    }
+
+    if (target) {
+      activePageFillIframe = target;
+      target.classList.add('vop-page-fill-iframe');
+      setPageScrollLock(true);
+    }
+  }
+
+  function togglePageFill(video, forceState) {
+    const shouldEnable = typeof forceState === 'boolean' ? forceState : activePageFillVideo !== video;
+
+    if (activePageFillVideo && activePageFillVideo !== video) {
+      activePageFillVideo.classList.remove('vop-page-fill-video');
+    }
+
+    if (shouldEnable) {
+      activePageFillVideo = video;
+      video.classList.add('vop-page-fill-video');
+      setPageScrollLock(true);
+    } else {
+      video.classList.remove('vop-page-fill-video');
+      if (activePageFillVideo === video) {
+        activePageFillVideo = null;
+      }
+      setPageScrollLock(false);
+    }
+
+    if (window.self !== window.top) {
+      try {
+        chrome.runtime.sendMessage({ action: 'toggleIframePageFill', enabled: shouldEnable }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch (_) {}
+    }
+
+    overlays.forEach((inst) => {
+      inst.syncUI();
+      inst.syncPosition();
+    });
   }
 
   function toggleFullscreen(video) {
@@ -3155,6 +3467,12 @@
         inst.updateOverlayStyle(newOverlayStyle);
       });
       settings.overlayStyle = newOverlayStyle;
+      sendResponse({ success: true });
+      return true;
+    }
+
+    if (message.action === 'applyIframePageFill') {
+      applyIframePageFill(Boolean(message.enabled), message.frameUrl);
       sendResponse({ success: true });
       return true;
     }

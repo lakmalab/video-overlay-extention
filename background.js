@@ -106,6 +106,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message.action === 'toggleIframePageFill' && sender.tab && typeof sender.tab.id === 'number') {
+    chrome.tabs.sendMessage(
+      sender.tab.id,
+      { action: 'applyIframePageFill', enabled: Boolean(message.enabled), frameUrl: sender.url || '' },
+      { frameId: 0 },
+      () => {
+        void chrome.runtime.lastError;
+      }
+    );
+    sendResponse({ success: true });
+    return false;
+  }
+
   if (message.action === 'downloadVideo') {
     const { url, filename } = message;
     if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
