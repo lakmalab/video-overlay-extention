@@ -1058,12 +1058,21 @@
                   <div class="vop-cc-style-grid">
                     <div class="vop-cc-style-item">
                       <span>Size</span>
-                      <select class="vop-select vop-sub-size">
-                        <option value="14">Small (14px)</option>
-                        <option value="18" selected>Medium (18px)</option>
-                        <option value="22">Large (22px)</option>
-                        <option value="28">XL (28px)</option>
-                      </select>
+                      <div class="vop-sub-size-controls">
+                        <button class="vop-mini-btn vop-sub-size-minus" type="button" aria-label="Decrease size">−</button>
+                        <span class="vop-sub-size-display">18px</span>
+                        <button class="vop-mini-btn vop-sub-size-plus" type="button" aria-label="Increase size">+</button>
+                        <label class="vop-sub-size-step-label">Step
+                          <select class="vop-select vop-sub-size-step" aria-label="Subtitle size adjustment step">
+                            <option value="1">1px</option>
+                            <option value="2" selected>2px</option>
+                            <option value="5">5px</option>
+                            <option value="10">10px</option>
+                          </select>
+                        </label>
+                      </div>
+                      <input class="vop-sub-size-slider" type="range" min="10" max="72" step="1" value="18" aria-label="Subtitle size">
+                      <button class="vop-mini-btn vop-sub-size-reset" type="button" title="Reset subtitle size">Reset</button>
                     </div>
                     <div class="vop-cc-style-item">
                       <span>Background</span>
@@ -1194,7 +1203,12 @@
       subDelayReset: root.querySelector('.vop-sub-delay-reset'),
       subDelayStep: root.querySelector('.vop-sub-delay-step'),
       subOffset: root.querySelector('.vop-sub-offset'),
-      subSize: root.querySelector('.vop-sub-size'),
+      subSizeMinus: root.querySelector('.vop-sub-size-minus'),
+      subSizePlus: root.querySelector('.vop-sub-size-plus'),
+      subSizeDisplay: root.querySelector('.vop-sub-size-display'),
+      subSizeStep: root.querySelector('.vop-sub-size-step'),
+      subSizeSlider: root.querySelector('.vop-sub-size-slider'),
+      subSizeReset: root.querySelector('.vop-sub-size-reset'),
       subBg: root.querySelector('.vop-sub-bg'),
       subPos: root.querySelector('.vop-sub-pos'),
       subColorDots: root.querySelectorAll('.vop-color-dot'),
@@ -1339,7 +1353,6 @@
         'vop-native-pos-low', 'vop-native-pos-default', 'vop-native-pos-high'
       );
       video.classList.add(
-        `vop-native-size-${[14, 18, 22, 28].includes(Number(subStyle.fontSize)) ? subStyle.fontSize : 18}`,
         `vop-native-color-${{
           '#ffffff': 'white',
           '#fde047': 'yellow',
@@ -1353,6 +1366,15 @@
         }[subStyle.bg] || 'dark'}`,
         `vop-native-pos-${{ 44: 'low', 72: 'default', 110: 'high' }[Number(subStyle.bottom)] || 'default'}`
       );
+      // Support arbitrary font sizes for native ::cue rendering (not just 14/18/22/28)
+      let cueStyle = document.getElementById('vop-sub-cue-style');
+      if (!cueStyle) {
+        cueStyle = document.createElement('style');
+        cueStyle.id = 'vop-sub-cue-style';
+        (document.head || document.documentElement).appendChild(cueStyle);
+      }
+      cueStyle.textContent = `video.vop-native-cue-style::cue { font-size: ${Number(subStyle.fontSize) || 18}px !important; }`;
+
       els.subtitleDisplay.style.fontSize = `${subStyle.fontSize}px`;
       els.subtitleDisplay.style.color = subStyle.color;
       els.subtitleDisplay.style.background = subStyle.bg;
@@ -1361,7 +1383,8 @@
         ? '0 2px 4px #000, 0 0 8px #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000'
         : '0 1px 4px rgba(0, 0, 0, 0.9)';
 
-      els.subSize.value = String(subStyle.fontSize);
+      els.subSizeDisplay.textContent = `${subStyle.fontSize}px`;
+      if (els.subSizeSlider) els.subSizeSlider.value = String(subStyle.fontSize);
       els.subBg.value = subStyle.bg;
       els.subPos.value = String(subStyle.bottom);
       els.subColorDots.forEach((dot) => {
@@ -1706,9 +1729,11 @@
             activeRecordedCue = null;
             probedSiteSubUrls.clear();
             setActiveNativeTrack(null);
+            tracks.forEach((t) => { t.mode = 'disabled'; });
             targetElement.click();
             els.ccBtn.classList.toggle('active', !/^(off|none|disable)/i.test(opt.label));
             renderSubtitleCue(true);
+            renderNativeTracks();
             els.ccMenu.classList.remove('open');
             root.classList.remove('vop-sub-timeline-open');
           });
@@ -2783,9 +2808,47 @@
       });
     }
 
-    els.subSize.addEventListener('change', (e) => {
+    const SUB_SIZE_MIN = 10;
+    const SUB_SIZE_MAX = 72;
+    const SUB_SIZE_DEFAULT = 18;
+
+    function getSubtitleSizeStep() {
+      return parseInt(els.subSizeStep.value, 10) || 2;
+    }
+
+    function updateSubtitleSize(delta) {
+      const currentSize = Number(subStyle.fontSize) || SUB_SIZE_DEFAULT;
+      const newSize = Math.max(SUB_SIZE_MIN, Math.min(SUB_SIZE_MAX, Math.round(currentSize) + delta));
+      saveSubStyle({ fontSize: newSize });
+    }
+
+    els.subSizeMinus.addEventListener('click', (e) => {
       e.stopPropagation();
-      saveSubStyle({ fontSize: parseInt(els.subSize.value, 10) || 18 });
+      updateSubtitleSize(-getSubtitleSizeStep());
+    });
+
+    els.subSizePlus.addEventListener('click', (e) => {
+      e.stopPropagation();
+      updateSubtitleSize(getSubtitleSizeStep());
+    });
+
+    els.subSizeReset.addEventListener('click', (e) => {
+      e.stopPropagation();
+      saveSubStyle({ fontSize: SUB_SIZE_DEFAULT });
+    });
+
+    els.subSizeStep.addEventListener('change', (e) => {
+      e.stopPropagation();
+    });
+
+    els.subSizeSlider.addEventListener('input', (e) => {
+      e.stopPropagation();
+      els.subSizeDisplay.textContent = `${els.subSizeSlider.value}px`;
+    });
+
+    els.subSizeSlider.addEventListener('change', (e) => {
+      e.stopPropagation();
+      saveSubStyle({ fontSize: parseInt(els.subSizeSlider.value, 10) || SUB_SIZE_DEFAULT });
     });
 
     els.subBg.addEventListener('change', (e) => {

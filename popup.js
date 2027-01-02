@@ -76,7 +76,21 @@
     });
   }
 
-
+  function updateVideoCount() {
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      if (chrome.runtime.lastError || !tabs || !tabs[0] || tabs[0].id === undefined) {
+        return;
+      }
+      chrome.tabs.sendMessage(tabs[0].id, { action: 'getStatus' }, function (response) {
+        if (chrome.runtime.lastError || !response) {
+          return;
+        }
+        if (response.videoCount !== undefined) {
+          scanCount.textContent = response.videoCount + ' VID';
+        }
+      });
+    });
+  }
 
   function normalizeDomain(domain) {
     return typeof domain === 'string'
@@ -155,6 +169,9 @@
       feature.querySelector('.check-box').textContent = isEnabled ? '✓' : '';
     });
   });
+
+  // Fetch initial video count from content script
+  updateVideoCount();
 
   overlayToggle.addEventListener('change', function () {
     var newState = overlayToggle.checked;
